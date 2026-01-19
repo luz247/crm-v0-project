@@ -1,79 +1,278 @@
-import React, { useState, useEffect, useRef } from 'react';
-import moment from 'moment';
-import 'moment/locale/es'; // Importa el idioma español
-
-import ReactDOMServer from 'react-dom/server';
+import React, { useState, useMemo, useCallback } from 'react';
+import dayjs from 'dayjs';
+import 'dayjs/locale/es';
 import { Calendar, dayjsLocalizer } from 'react-big-calendar';
+import 'react-big-calendar/lib/css/react-big-calendar.css';
+
 import Swal from 'sweetalert2';
 import withReactContent from 'sweetalert2-react-content';
-import 'react-big-calendar/lib/css/react-big-calendar.css';
+
 import { useCrmStore } from 'hooks/useCrmStore';
-import { Phone, Email, Sms } from '@mui/icons-material';
-import InfoIcon from '@mui/icons-material/Info';
+import { useAuthStore } from 'hooks/useAuthStore';
 import { formatCurrency, formatFecha, getChileTime } from 'helpers/validators';
 import { makeCall } from 'helpers/getCall';
-import { useAuthStore } from 'hooks/useAuthStore';
-import Quill from 'quill';
-import 'quill-paste-smart';
-import 'quill/dist/quill.snow.css';
-import dayjs from 'dayjs';
-import 'react-big-calendar/lib/css/react-big-calendar.css';
+
+import InfoIcon from '@mui/icons-material/Info';
+import PhoneIcon from '@mui/icons-material/Phone';
+import SmsIcon from '@mui/icons-material/Sms';
+import EmailIcon from '@mui/icons-material/Email';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
+import { useNavigate } from 'react-router';
 
 dayjs.locale('es');
 const localizer = dayjsLocalizer(dayjs);
-
 const MySwal = withReactContent(Swal);
 
+/* ---------- colores por tipo de evento ---------- */
+function computeColors({ eventDate, feccompDate, autorizaDate }, now) {
+  const past = '#FF6150',
+    future = '#28a745',
+    gray = '#848789',
+    blue = '#35bfbf',
+    amber = '#ffc107',
+    orange = '#FF8800';
+
+  if (eventDate) return eventDate.isBefore(now) ? past : future;
+  if (feccompDate) return feccompDate.isBefore(now, 'day') ? gray : blue;
+  if (autorizaDate) return autorizaDate.isBefore(now) ? amber : orange;
+  return '#04445c';
+}
+
+/* ---------- Event renderer MEMO ---------- */
+const EventCell = React.memo(
+  function EventCell({ event, view, handlers }) {
+    const { data, timeOnly, textColor } = event;
+    const { onInfo, onCall, onSms, onEmail, onWhats } = handlers;
+
+    const title = `${data.GLOSA_ESTADO || 'Sin título'}${
+      timeOnly ? ' • ' + timeOnly : ''
+    }${data.rut_cliente ? ' • Rut ' + data.rut_cliente : ''}${data.monto ? ' • ' + formatCurrency(data.monto) : ''}`;
+
+    // ===== VISTA MES: RESUMEN POR DÍA =====
+    if (view === 'month') {
+      // Evento resumen (agrupado por día)
+      if (data?.isSummary) {
+        const colors = data.colors || [];
+
+        return (
+          <div
+            title={`${data.count} gestiones`}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              minWidth: 0,
+              paddingRight: 2
+            }}
+          >
+            {/* SOLO UN PUNTITO */}
+            <span
+              aria-hidden
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 9999,
+                background: colors[0] || '#04445c'
+              }}
+            />
+
+            <span
+              style={{
+                color: '#052b3a',
+                fontSize: 11,
+                lineHeight: 1.1,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                minWidth: 0
+              }}
+            >
+              {data.count} gestiones
+            </span>
+          </div>
+        );
+      }
+
+      // Fallback por si entrara un evento "normal" en Mes
+      return (
+        <div
+          title={title}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            minWidth: 0,
+            paddingRight: 2
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span
+            aria-hidden
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 9999,
+              background: textColor,
+              flex: '0 0 auto'
+            }}
+          />
+        </div>
+      );
+    }
+
+    // ===== SEMANA / DÍA: EVENTO COMPLETO =====
+    return (
+      <div
+        title={title}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          minWidth: 0,
+          width: '100%',
+          overflow: 'hidden'
+        }}
+      >
+        <span
+          aria-hidden
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: 9999,
+            background: textColor,
+            flex: '0 0 auto'
+          }}
+        />
+        <span
+          style={{
+            color: '#052b3a',
+            fontSize: 12,
+            lineHeight: 1.2,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            minWidth: 0
+          }}
+        >
+          <strong>{data.GLOSA_ESTADO || 'Sin título'}</strong>
+          {timeOnly && <span style={{ marginLeft: 6, opacity: 0.8 }}>⏰ {timeOnly}</span>}
+        </span>
+        <div
+          style={{
+            marginLeft: 'auto',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            flex: '0 0 auto'
+          }}
+        >
+          <InfoIcon
+            fontSize="small"
+            style={{ cursor: 'pointer', color: textColor }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onInfo(data);
+            }}
+          />
+          <PhoneIcon
+            fontSize="small"
+            style={{ cursor: 'pointer', color: textColor }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onCall(data.telefono);
+            }}
+          />
+          <SmsIcon
+            fontSize="small"
+            style={{ cursor: 'pointer', color: textColor }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSms(data.telefono);
+            }}
+          />
+          <EmailIcon
+            fontSize="small"
+            style={{ cursor: 'pointer', color: textColor }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEmail(data.email);
+            }}
+          />
+          <WhatsAppIcon
+            fontSize="small"
+            style={{ cursor: 'pointer', color: '#25D366' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onWhats(data.telefono);
+            }}
+          />
+        </div>
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.view === next.view &&
+    prev.event.id === next.event.id &&
+    prev.event.timeOnly === next.event.timeOnly &&
+    prev.event.textColor === next.event.textColor
+);
+
+/* ---------- componente ---------- */
 export default function AgendaEjecutivo() {
-  const { agenda, EnviarEmail, SendSms } = useCrmStore(); // Datos de la agenda
+  const navigate = useNavigate(); // 👈 NUEVO
+  const { agenda, EnviarEmail, SendSms } = useCrmStore();
   const { user } = useAuthStore();
-  const [events, setEvents] = useState([]);
 
-  const calendarRef = useRef();
+  const [view, setView] = useState('month');
+  const [range, setRange] = useState({ start: null, end: null });
 
-  const llamar = async (telefono) => {
-    await makeCall({ user: user.Rut, phono: telefono });
-  };
+  /* ---------- acciones estables ---------- */
+  const llamar = useCallback(
+    async (telefono) => {
+      if (!telefono) return;
+      await makeCall({ user: user?.Rut, phono: telefono });
+    },
+    [user?.Rut]
+  );
 
-  const sendSMS = (defaultPhone) => {
-    MySwal.fire({
-      title: 'Enviar SMS',
-      html: `
-        <input id="swal-input1" class="swal2-input" placeholder="Teléfono" value="${defaultPhone}" />
+  const sendSMS = useCallback(
+    (defaultPhone) => {
+      MySwal.fire({
+        title: 'Enviar SMS',
+        html: `
+        <input id="swal-input1" class="swal2-input" placeholder="Teléfono" value="${defaultPhone || ''}" />
         <textarea id="swal-input2" class="swal2-textarea" placeholder="Escribe tu mensaje aquí"></textarea>
       `,
-      focusConfirm: false,
-      showCancelButton: true,
-      confirmButtonText: 'Enviar',
-      preConfirm: () => {
-        const phone = document.getElementById('swal-input1').value;
-        const message = document.getElementById('swal-input2').value;
-
-        if (!phone || !message) {
-          Swal.showValidationMessage('Debes completar ambos campos');
-          return false;
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: 'Enviar',
+        preConfirm: () => {
+          const phone = document.getElementById('swal-input1').value.trim();
+          const message = document.getElementById('swal-input2').value.trim();
+          if (!phone || !message) {
+            Swal.showValidationMessage('Debes completar ambos campos');
+            return false;
+          }
+          return { phone, message };
         }
+      }).then((result) => {
+        if (result.isConfirmed) {
+          const { phone, message } = result.value;
+          SendSms(phone, message);
+          Swal.fire('¡Enviado!', 'Tu SMS ha sido enviado correctamente.', 'success');
+        }
+      });
+    },
+    [SendSms]
+  );
 
-        return { phone, message };
-      }
-    }).then((result) => {
-      if (result.isConfirmed) {
-        const { phone, message } = result.value;
-
-        // Llamada a la función SendSMS con los parámetros
-        const sms = SendSms(phone, message);
-
-        console.log(sms, 'sjsj');
-
-        Swal.fire('¡Enviado!', 'Tu SMS ha sido enviado correctamente.', 'success');
-      }
-    });
-  };
-
-  const sendEmail = (defaultEmail) => {
-    MySwal.fire({
-      title: 'Enviar Correo',
-      html: `
+  const sendEmail = useCallback(
+    async (defaultEmail) => {
+      const { default: Quill } = await import('quill');
+      MySwal.fire({
+        title: 'Enviar Correo',
+        html: `
         <input id="swal-input1" class="swal2-input" placeholder="Correo Electrónico" value="${defaultEmail || ''}" />
         <input id="swal-input2" class="swal2-input" placeholder="Asunto" />
         <div id="editor-container" style="height: 200px; margin-bottom: 10px;"></div>
@@ -82,118 +281,94 @@ export default function AgendaEjecutivo() {
           <input id="file-attachment" type="file" multiple />
         </div>
       `,
-      focusConfirm: false,
-      showCancelButton: true,
-      confirmButtonText: 'Enviar',
-      didOpen: () => {
-        // Inicializar Quill para el editor
-        const quill = new Quill('#editor-container', {
-          theme: 'snow',
-          placeholder: 'Escribe tu mensaje aquí...',
-          modules: {
-            toolbar: [
-              [{ header: [1, 2, false] }],
-              ['bold', 'italic', 'underline'],
-              ['image', 'code-block'],
-              [{ list: 'ordered' }, { list: 'bullet' }]
-            ]
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: 'Enviar',
+        didOpen: () => {
+          // eslint-disable-next-line no-new
+          new Quill('#editor-container', {
+            theme: 'snow',
+            placeholder: 'Escribe tu mensaje aquí...',
+            modules: {
+              toolbar: [
+                [{ header: [1, 2, false] }],
+                ['bold', 'italic', 'underline'],
+                [{ list: 'ordered' }, { list: 'bullet' }],
+                ['image', 'code-block']
+              ]
+            }
+          });
+        },
+        preConfirm: () => {
+          const email = document.getElementById('swal-input1').value.trim();
+          const subject = document.getElementById('swal-input2').value.trim();
+          const body = document.querySelector('.ql-editor')?.innerHTML || '';
+          const files = document.getElementById('file-attachment').files;
+          if (!email || !subject || !body) {
+            Swal.showValidationMessage('Debes completar todos los campos');
+            return false;
           }
-        });
-      },
-      preConfirm: () => {
-        // Capturar valores de los campos y el editor
-        const email = document.getElementById('swal-input1').value;
-        const subject = document.getElementById('swal-input2').value;
-        const body = document.querySelector('.ql-editor').innerHTML;
-        const files = document.getElementById('file-attachment').files;
-
-        if (!email || !subject || !body) {
-          Swal.showValidationMessage('Debes completar todos los campos');
-          return false;
+          return { email, subject, body, files };
         }
-
-        return { email, subject, body, files };
-      }
-    }).then(async (result) => {
-      if (result.isConfirmed) {
-        const { email, subject, body, files } = result.value;
-
-        // Crear FormData para enviar datos y archivos
-        const formData = new FormData();
-        formData.append('email', email);
-        formData.append('subject', subject);
-        formData.append('body', body);
-
-        // Adjuntar archivos seleccionados
-        for (let i = 0; i < files.length; i++) {
-          formData.append('attachments', files[i]);
+      }).then(async (result) => {
+        if (result.isConfirmed) {
+          const { email, subject, body, files } = result.value;
+          const formData = new FormData();
+          formData.append('email', email);
+          formData.append('subject', subject);
+          formData.append('body', body);
+          if (files)
+            for (let i = 0; i < files.length; i += 1) {
+              formData.append('attachments', files[i]);
+            }
+          const response = await EnviarEmail(formData);
+          if (response?.success) Swal.fire('Enviado', 'El correo ha sido enviado correctamente', 'success');
+          else Swal.fire('Error', 'Hubo un error al enviar el correo', 'error');
         }
+      });
+    },
+    [EnviarEmail]
+  );
 
-        // Enviar datos al servidor
-        const response = await EnviarEmail(formData);
+  const handleInfoClick = useCallback(
+    (data) => {
+      const {
+        Fecha_Agenda,
+        Fecha_Gestion,
+        rut_ejecutivo,
+        feccomp,
+        fecha,
+        glosageneral,
+        rut_cliente,
+        telefono,
+        autorizaDate,
+        Email1,
+        Email2,
+        Email3,
+        Email4,
+        Email5,
+        Email6,
+        Email7,
+        link,
+        monto
+      } = data;
 
-        // Manejar la respuesta del servidor
-        if (response.success) {
-          Swal.fire('Enviado', 'El correo ha sido enviado correctamente', 'success');
-        } else {
-          Swal.fire('Error', 'Hubo un error al enviar el correo', 'error');
-        }
-      }
-    });
-  };
+      const emailsArray = [Email1, Email2, Email3, Email4, Email5, Email6, Email7].filter(Boolean);
 
-  const handleInfoClick = (data) => {
-    const {
-      Fecha_Agenda,
-      Fecha_Gestion,
-      ruteje,
-      feccomp,
-      fecha,
-      glosageneral,
-      idrespuesta,
-      link,
-      modo,
-      monto,
-      rutgeneral,
-      telefono,
-      GLOSA_ESTADO,
-      autorizaDate,
-      Email1,
-      Email2,
-      Email3,
-      Email4,
-      Email5,
-      Email6,
-      Email7
-    } = data;
-
-    const emailsArray = [Email1, Email2, Email3, Email4, Email5, Email6, Email7].filter((email) => email);
-
-    // Crear HTML para los correos con íconos
-    const emailsHTML =
-      emailsArray.length > 0
+      const emailsHTML = emailsArray.length
         ? emailsArray
-            .map(
-              (email, index) => `
-        <p style="display: flex; align-items: center; gap: 5px;">
-          <span id="email-icon-${index}" style="cursor: pointer; color: #1976d2;">
-            ${ReactDOMServer.renderToString(<Email style={{ verticalAlign: 'middle' }} />)}
-          </span>
-          ${email}
-        </p>
-      `
-            )
+            .map((email, i) => `<p style="display:flex;align-items:center;gap:6px;cursor:pointer" id="email-item-${i}">📧 ${email}</p>`)
             .join('')
         : 'No disponible';
 
-    Swal.fire({
-      html: `
-        <div style="text-align: left;">
+      MySwal.fire({
+        html: `
+        <div style="text-align:left; line-height:1.4; font-size:14px;">
           <p><b>Fecha Gestión:</b> ${Fecha_Gestion || fecha || 'No disponible'}</p>
           <p><b>Autorizo Llamada:</b> ${autorizaDate || 'N/A'}</p>
           <p><b>Fecha Volver a Llamar:</b> ${formatFecha(Fecha_Agenda) || 'N/A'}</p>
-          <p><b>Ruteje:</b> ${ruteje || 'No disponible'}</p>
-          <p><b>Rut Cliente:</b> ${rutgeneral || 'No disponible'}</p>
+          <p><b>Rut Ejecutivo:</b> ${rut_ejecutivo || 'No disponible'}</p>
+          <p><b>Rut Cliente:</b> ${rut_cliente || 'No disponible'}</p>
           <p><b>Teléfono:</b> ${telefono || 'No disponible'}</p>
           <p><b>Monto:</b> ${formatCurrency(monto) || 'No disponible'}</p>
           <p><b>Fecha Compromiso:</b> ${feccomp || 'No disponible'}</p>
@@ -202,267 +377,220 @@ export default function AgendaEjecutivo() {
           <p><b>Link:</b> ${link || 'No disponible'}</p>
         </div>
       `,
-      icon: 'info',
-      confirmButtonText: 'Aceptar',
-      didOpen: () => {
-        // Agregar eventos de clic a los íconos
-        emailsArray.forEach((email, index) => {
-          const iconElement = document.getElementById(`email-icon-${index}`);
-          if (iconElement) {
-            iconElement.addEventListener('click', () => sendEmail(email));
-          }
-        });
-      }
-    });
-  };
+        icon: 'info',
+        showCancelButton: true,
+        confirmButtonText: 'Ir a ficha deudor',
+        cancelButtonText: 'Cerrar',
+        didOpen: () => {
+          emailsArray.forEach((email, i) => {
+            const el = document.getElementById(`email-item-${i}`);
+            if (el) el.addEventListener('click', () => sendEmail(email));
+          });
+        }
+      }).then((result) => {
+        if (result.isConfirmed && rut_cliente) {
+          const encodedRut = encodeURIComponent(rut_cliente);
+          // 👇 AQUÍ el path correcto según tu router
+          navigate(`/dashboard/default?rut=${encodedRut}`);
+        }
+      });
+    },
+    [sendEmail, navigate]
+  );
 
-  const transformAgendaToEvents = (agenda) => {
-    const now = moment(getChileTime());
+  /* ---------- transformar agenda -> events (LIVIANOS y MEMO) ---------- */
+  const events = useMemo(() => {
+    if (!Array.isArray(agenda)) return [];
+    const now = dayjs(getChileTime());
+
     return agenda
       .map((item) => {
-        // Fecha y hora actual
+        const eventDate = item?.Fecha_Agenda ? dayjs(item.Fecha_Agenda) : null;
+        const feccompDate = item?.feccomp ? dayjs(item.feccomp) : null;
+        const autorizaDate = item?.autorizaDate ? dayjs(item.autorizaDate) : null;
 
-        const eventDate = item.Fecha_Agenda ? moment(item.Fecha_Agenda) : null;
-        const feccompDate = item.feccomp ? moment(item.feccomp) : null;
-        const autorizaDate = item.autorizaDate ? moment(item.autorizaDate) : null;
-
-        // Determinar el color dinámico
-        let textColor = '#000'; // Color por defecto
-        if (eventDate) {
-          if (eventDate.isBefore(now)) {
-            textColor = '#FF6150'; // Rojo si ya pasó
-          } else {
-            textColor = '#28a745'; // Verde si está en el futuro
-          }
-        } else if (feccompDate) {
-          if (feccompDate.isBefore(now, 'day')) {
-            textColor = '#848789'; // Gris oscuro si ya pasó
-          } else {
-            textColor = '#35bfbf'; // Azul si está en el futuro
-          }
-        } else if (autorizaDate) {
-          if (autorizaDate.isBefore(now)) {
-            textColor = '#ffc107'; // Amarillo si ya pasó
-          } else {
-            textColor = '#FF8800'; // Naranja si está en el futuro
-          }
-        }
-
-        // Crear la fecha de inicio para el calendario
         const startDate = eventDate
-          ? new Date(eventDate)
+          ? eventDate.toDate()
           : feccompDate
-            ? new Date(`${item.feccomp}T00:00:00`)
+            ? dayjs(item.feccomp).hour(0).minute(0).second(0).toDate()
             : autorizaDate
-              ? new Date(autorizaDate)
+              ? autorizaDate.toDate()
               : null;
 
-        // Determinar hora solo si está disponible
-        const timeOnly =
-          eventDate && eventDate.format('HH:mm:ss') !== '00:00:00'
-            ? eventDate.format('HH:mm')
-            : autorizaDate && autorizaDate.format('HH:mm:ss') !== '00:00:00'
-              ? autorizaDate.format('HH:mm')
-              : '';
+        if (!startDate) return null;
 
-        if (!startDate) return null; // Ignorar eventos sin fecha válida
+        const hhmm = (d) => (d && d.format('HH:mm:ss') !== '00:00:00' ? d.format('HH:mm') : '');
+        const timeOnly = hhmm(eventDate) || hhmm(autorizaDate) || '';
+        const textColor = computeColors({ eventDate, feccompDate, autorizaDate }, now);
 
         return {
-          title: (
-            <div
-              style={{ display:'grid', 
-                gridColumn:'1f 1f 1f 1f',
-                justifyContent:'space-around', alignItems:'center'}}
-            >
-              <span 
-              style={{ 
-                gridColumn: '1 / 2',
-                 color: textColor,
-                 fontFamily: 'Nunito Sans, sans-serif', 
-                 fontSize: '12px'
-                  }}>
-
-                {item.GLOSA_ESTADO || 'Evento sin título'}
-                {feccompDate && (
-                  <span
-                    style={{
-                      backgroundColor: '#f1f1f1',
-                      color: '#04445c',
-                      padding: '2px 6px',
-                      borderRadius: '8px',
-                      fontSize: '10px',
-                      fontWeight: 'bold',
-                      margin: '0 10px'
-                    }}
-                  >
-                    Feccomp
-                  </span>
-                )}
-                {autorizaDate && (
-                  <span
-                    style={{
-                      backgroundColor: '#ffe0b2',
-                      color: '#d35400',
-                      padding: '2px 6px',
-                      borderRadius: '8px',
-                      fontSize: '10px',
-                      fontWeight: 'bold',
-                      margin: '0 10px'
-                    }}
-                  >
-                    Autorizollamado
-                  </span>
-                )}
-                {eventDate && (
-                  <span
-                    style={{
-                      backgroundColor: '#c8e6c9',
-                      color: '#2e7d32',
-                      padding: '2px 6px',
-                      borderRadius: '8px',
-                      fontSize: '10px',
-                      fontWeight: 'bold',
-                      margin: '0 10px'
-                    }}
-                  >
-                    Llamar
-                  </span>
-                )}
-              </span>
-              <span style={{ gridColumn: '2 / 3', color: '#04445c', fontFamily: 'Nunito Sans, sans-serif', fontSize: '12px' }}>
-                Rut: {item.rutgeneral || 'Sin RUT'}
-              </span>
-              <span style={{ gridColumn: '3 / 4', color: '#04445c', fontFamily: 'Nunito Sans, sans-serif', fontSize: '12px' }}>
-                Monto: {formatCurrency(item.monto) || 'Sin monto'}
-              </span>
-              <div
-                style={{
-                  gridColumn: '4 / 5', // Ajustar si usas grid en el contenedor general
-                  display: 'flex',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  gap: '4px' // Espaciado entre los íconos
-                }}
-              >
-                <InfoIcon
-                  fontSize="large"
-                  titleAccess="Información"
-                  style={{ cursor: 'pointer', color: textColor }}
-                  onClick={(e) => {
-                    e.stopPropagation(); // Evitar que se dispare el evento del calendario
-                    handleInfoClick(item);
-                  }}
-                />
-                <Phone
-                  fontSize="small"
-                  titleAccess="Teléfono"
-                  style={{ cursor: 'pointer', color: textColor }}
-                  onClick={(e) => llamar(item.telefono)}
-                />
-                <Sms
-                  fontSize="small"
-                  titleAccess="SMS"
-                  style={{ cursor: 'pointer', color: textColor }}
-                  onClick={(e) => sendSMS(item.telefono)}
-                />
-              </div>
-            </div>
-          ),
-
+          id: `${item.rut_cliente || ''}-${startDate.getTime()}-${item.GLOSA_ESTADO || ''}`,
           start: startDate,
           end: startDate,
-          timeOnly, // Guardar la hora formateada o vacío si no aplica
-          allDay: !timeOnly, // Marcar como todo el día si no hay hora
-          data: item, // Guardar la información completa del evento
-          style: {
-            backgroundColor: 'transparent', // Elimina el fondo azul
-            color: '#04445c', // Color dinámico
-            border: 'none' // Elimina bordes si los hay
-          }
+          allDay: !timeOnly,
+          data: item,
+          timeOnly,
+          textColor
         };
       })
-      .filter((event) => event !== null); // Filtrar eventos válidos
-  };
+      .filter(Boolean);
+  }, [agenda]);
 
-  // useEffect(() => {
+  /* ---------- filtrar por rango visible (PERF CLAVE) ---------- */
+  const filteredEvents = useMemo(() => {
+    if (!range.start || !range.end) return events;
+    const startTime = range.start.getTime();
+    const endTime = range.end.getTime();
+    return events.filter((ev) => {
+      const t = ev.start.getTime();
+      return t >= startTime && t <= endTime;
+    });
+  }, [events, range]);
 
-  //   getDiary({tipo:activeWallet.name, rut: user.Rut})
+  /* ---------- AGRUPAR POR DÍA PARA VISTA MES ---------- */
+  const monthSummaryEvents = useMemo(() => {
+    if (view !== 'month') return [];
+    const map = new Map(); // key: YYYY-MM-DD
 
-  // }, [])
+    filteredEvents.forEach((ev) => {
+      const key = dayjs(ev.start).format('YYYY-MM-DD');
+      const current = map.get(key) || {
+        date: ev.start,
+        count: 0,
+        colors: new Set()
+      };
 
-  useEffect(() => {
-    const updateColors = () => {
-      console.log('me ejecuto de los 1000000000 ');
-      if (agenda && Array.isArray(agenda)) {
-        const transformedEvents = transformAgendaToEvents(agenda);
-        setEvents(transformedEvents);
+      current.count += 1;
+      current.colors.add(ev.textColor || '#04445c');
+
+      map.set(key, current);
+    });
+
+    return Array.from(map.entries()).map(([key, value]) => ({
+      id: key,
+      start: value.date,
+      end: value.date,
+      allDay: true,
+      data: {
+        isSummary: true,
+        count: value.count,
+        colors: Array.from(value.colors)
+      },
+      timeOnly: '',
+      textColor: '#04445c'
+    }));
+  }, [view, filteredEvents]);
+
+  const eventsToRender = useMemo(
+    () => (view === 'month' ? monthSummaryEvents : filteredEvents),
+    [view, monthSummaryEvents, filteredEvents]
+  );
+
+  const handlers = useMemo(
+    () => ({
+      onInfo: (data) => handleInfoClick(data),
+      onCall: (phone) => llamar(phone),
+      onSms: (phone) => sendSMS(phone),
+      onEmail: (email) => sendEmail(email),
+      onWhats: (phone) => {
+        if (!phone) return;
+        window.open(`https://wa.me/56${phone}`, '_blank');
       }
-    };
+    }),
+    [handleInfoClick, llamar, sendSMS, sendEmail]
+  );
 
-    updateColors(); // Ejecutar inicialmente
+  const messages = useMemo(
+    () => ({
+      next: 'Siguiente',
+      previous: 'Anterior',
+      today: 'Hoy',
+      month: 'Mes',
+      week: 'Semana',
+      day: 'Día',
+      agenda: 'Agenda',
+      date: 'Fecha Gestión',
+      time: 'Hora',
+      event: 'Evento',
+      allDay: 'Todo el día',
+      noEventsInRange: 'No hay eventos en este rango',
+      showMore: (count) => `+ Ver más (${count})`
+    }),
+    []
+  );
 
-    const interval = setInterval(updateColors, 10000); // Actualizar cada 10 segundos
-    return () => clearInterval(interval); // Limpiar el intervalo al desmontar
+  const tooltipAccessor = useCallback((e) => {
+    if (e?.data?.isSummary) return `${e.data.count} gestiones`;
+    return `${e?.data?.GLOSA_ESTADO || ''}${e?.timeOnly ? ' • ' + e.timeOnly : ''}`;
   }, []);
+
+  const eventPropGetter = useCallback(
+    (event) => ({
+      style: {
+        backgroundColor: 'transparent',
+        color: event.textColor || '#04445c',
+        border: 'none',
+        lineHeight: 1.1,
+        padding: '2px 4px',
+        overflow: 'hidden'
+      }
+    }),
+    []
+  );
+
+  // Normalizar onRangeChange para month/week/day
+  const handleRangeChange = useCallback((r) => {
+    if (Array.isArray(r)) {
+      if (r.length === 0) return;
+      const start = r[0];
+      const end = r[r.length - 1] || start;
+      setRange({ start, end });
+    } else if (r && r.start && r.end) {
+      setRange({ start: r.start, end: r.end });
+    }
+  }, []);
+
+  const components = useMemo(
+    () => ({
+      event: (props) => <EventCell {...props} view={view} handlers={handlers} />
+    }),
+    [view, handlers]
+  );
 
   return (
     <div
       style={{
-        height: '600px',
-        padding: '10px',
+        height: 600,
+        padding: 10,
         fontFamily: 'Nunito Sans, sans-serif',
-        fontSize: '14px',
+        fontSize: 14,
         color: '#212529',
         width: '100%',
-        minWidth: '300px'
+        minWidth: 300
       }}
     >
       <Calendar
-        
         localizer={localizer}
-        events={events}
-        startAccessor={(event) => event.start}
-        endAccessor={(event) => event.end}
-        style={{
-          height: 700,
-          width: '100%',
-          fontFamily: '__Plus_Jakarta_Sans_ff1394, __Plus_Jakarta_Sans_Fallback_ff1394, Helvetica, Arial, sans-serif',
-          color: '#04445c',
-          fontSize: '18px',
-          fontWeight: 'bold'
-        }}
+        events={eventsToRender} // ← aquí sigues usando los filtrados/resumen
+        startAccessor={(e) => e.start}
+        endAccessor={(e) => e.end}
+        components={components}
+        view={view}
+        onView={setView}
+        onRangeChange={handleRangeChange}
         selectable
-       
-        messages={{
-          next: 'Siguiente',
-          previous: 'Anterior',
-          today: 'Hoy',
-          month: 'Mes',
-          week: 'Semana',
-          day: 'Día',
-          agenda: 'Agenda',
-          date: 'Fecha Gestion',
-          time: 'Hora',
-          event: 'Evento',
-          allDay: 'Todo el día',
-          noEventsInRange: 'No hay eventos en este rango',
-          showMore: (count) => `+ Ver más (${count})`
-        }}
-        components={{
-          agenda: {
-            date: ({ date }) => dayjs(date).format('dddd DD [de] MMMM'), // Ejemplo: "lunes 06 de enero"
-            time: ({ event }) => (event.timeOnly ? event.timeOnly : '')
-          }
-        }}
-        eventPropGetter={(event) => {
-          return {
-            style: {
-              backgroundColor: 'transparent', // Sin fondo
-              color: event.style.color || '#000', // Color de texto
-              border: 'none' // Sin borde
-            }
-          };
-        }}
+        popup={view === 'month'}
+        step={30}
+        timeslots={2}
+        min={new Date(1970, 0, 1, 8, 0)}
+        max={new Date(1970, 0, 1, 20, 0)}
+        scrollToTime={new Date(1970, 0, 1, 9, 0)}
+        tooltipAccessor={tooltipAccessor}
+        style={{ height: 700, width: '100%', color: '#04445c' }}
+        messages={messages}
+        eventPropGetter={eventPropGetter}
+        // 🔹 ESTA ES LA CLAVE: cuántos días muestra la vista Agenda
+        length={7} // agenda de 7 días en vez de 30
       />
     </div>
   );

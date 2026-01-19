@@ -16,22 +16,24 @@ import WalletOutlined from '@ant-design/icons/WalletOutlined';
 import { Navigate, useNavigate } from 'react-router';
 import { ListItem } from '@mui/material';
 import { useAuthStore } from 'hooks/useAuthStore';
+import { useCrmStore } from 'hooks/useCrmStore';
 
 // ==============================|| HEADER PROFILE - PROFILE TAB ||============================== //
 
 export default function ProfileTab() {
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const { OutPages } = useAuthStore()
+  const {LogoutClient} = useCrmStore()
+  const { OutPages } = useAuthStore();
   const navigate = useNavigate();
   const handleListItemClick = (index) => {
     setSelectedIndex(index);
   };
 
   const handleLogout = () => {
-    OutPages()
-    navigate("/login", { replace: true });
+    LogoutClient()
+    OutPages();
+    navigate('/login', { replace: true });
   };
-
 
   return (
     <List component="nav" sx={{ p: 0, '& .MuiListItemIcon-root': { minWidth: 32 } }}>

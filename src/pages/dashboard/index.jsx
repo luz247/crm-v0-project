@@ -42,54 +42,20 @@ dayjs.tz.setDefault('America/Santiago');
 
 import FormControlLabel from '@mui/material/FormControlLabel';
 
-// project import
-import MainCard from 'components/MainCard';
-import ReportAreaChart from './ReportAreaChart';
-import SaleReportCard from './SaleReportCard';
-import OrdersTable from './OrdersTable';
-
-// assets
-import GiftOutlined from '@ant-design/icons/GiftOutlined';
-import MessageOutlined from '@ant-design/icons/MessageOutlined';
-import SettingOutlined from '@ant-design/icons/SettingOutlined';
-import avatar1 from 'assets/images/users/avatar-1.png';
-import avatar2 from 'assets/images/users/avatar-2.png';
-import avatar3 from 'assets/images/users/avatar-3.png';
-import avatar4 from 'assets/images/users/avatar-4.png';
-import { collectEmails, collectPhoneNumbers, formatCurrency, getChileTime, validationSchema } from 'helpers/validators';
-import { useForm } from 'hooks/useForm';
 import { useCrmStore } from 'hooks/useCrmStore';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import Swal from 'sweetalert2';
 
-import { Collapse, Divider } from 'antd';
 import { useEffect } from 'react';
 import { useState } from 'react';
 import InformeDeudor from './InformeDeudor';
-import MonthlyBarChart from './MonthlyBarChart';
-import { Formik, swap } from 'formik';
+import { Formik } from 'formik';
 import { useAuthStore } from 'hooks/useAuthStore';
 import { cupCall, dispoCall, makeCall } from 'helpers/getCall';
 import { TicketGestion } from './TicketGestion';
-
-// avatar style
-const avatarSX = {
-  width: 36,
-  height: 36,
-  fontSize: '1rem'
-};
-
-// action style
-const actionSX = {
-  mt: 0.75,
-  ml: 1,
-  top: 'auto',
-  right: 'auto',
-  alignSelf: 'flex-start',
-  transform: 'none'
-};
+import { getChileTime } from 'helpers/validators';
 
 // ==============================|| DASHBOARD - DEFAULT ||============================== //
 
@@ -103,7 +69,9 @@ export default function DashboardDefault() {
     activeWallet,
     getGestiones,
     getDiary,
-    getCompromisosRotoEjecutivos
+    getCompromisosRotoEjecutivos,
+    getTipificacionesWom,
+    tipificacionesWom
   } = useCrmStore();
   const { user } = useAuthStore();
 
@@ -111,14 +79,17 @@ export default function DashboardDefault() {
   const [glosaGestionOptions, setGlosaGestionOptions] = useState([]);
   const [glosaEstadoOptions, setGlosaEstadoOptions] = useState([]);
   const [selectedGlosaGestion, setSelectedGlosaGestion] = useState('');
-  const [selectedGlosaEstado, setSelectedGlosaEstado] = useState('');
   const [blockButton, setBlockButton] = useState(false);
   const [showvisibleInputs, setshowvisibleInputs] = useState(false);
   const [autoriza, setAutoriza] = useState(false); // Para manejar la visibilidad y validación de autorizaDate
   const [showDateCallAgain, setShowDateCallAgain] = useState(false); // Para manejar dateCallAgain
+  const [motivoSeleccionado, setMotivoSeleccionado] = useState('');
 
   useEffect(() => {
-    getAllTipificaciones(); // Cargar tipificaciones al inicio
+    if (['WFIBRA', 'WMOVIL', 'WRETE', 'NATURA', 'BELCORP'].includes(activeWallet?.dbName)) {
+      getTipificacionesWom();
+    }
+    getAllTipificaciones(activeWallet.dbName); // Cargar tipificaciones al inicio
   }, []);
 
   const llamar = async (phono) => {
@@ -146,7 +117,7 @@ export default function DashboardDefault() {
       }));
 
     setGlosaEstadoOptions(filteredGlosaEstado);
-    setSelectedGlosaEstado('');
+    // setSelectedGlosaEstado('');
   };
 
   const endCall = async () => {
@@ -235,14 +206,33 @@ export default function DashboardDefault() {
             selectedGlosaEstado: '',
             dateCallAgain: null,
             autoriza: null,
-            autorizaDate: null
+            autorizaDate: null,
+            glosaGestion: ''
           }}
           validationSchema={Yup.object().shape({
-            // Validaciones comunes entre ambos casos
             selectedGlosaEstado: Yup.string().required('Seleccione una Tipificación'),
             fonoGestion: Yup.string().required('El número de teléfono es obligatorio').min(9, 'El teléfono debe tener mínimo 9 dígitos'),
             glosa: Yup.string().required('La glosa es obligatoria').min(2, 'La glosa debe tener al menos 2 caracteres'),
-            // Validaciones adicionales si `showvisibleInputs` y `showDateCallAgain` están activos
+
+            // Validación de Fecha
+            fechaCompromiso: Yup.date()
+              .nullable()
+              .when('glosaGestion', {
+                is: 'COMPROMISO DE PAGO',
+                then: (schema) => schema.required('La fecha de compromiso es obligatoria'),
+                otherwise: (schema) => schema.nullable()
+              }),
+
+            // 👇 VALIDACIÓN CORREGIDA PARA MONTO
+            montoCompromiso: Yup.string() // Usamos string si el input devuelve un texto vacío ""
+              .nullable()
+              .when('glosaGestion', {
+                is: 'COMPROMISO DE PAGO',
+                then: (schema) => schema.required('El monto de compromiso es obligatorio'),
+                otherwise: (schema) => schema.notRequired()
+              }),
+
+            // Otras validaciones...
             ...(showDateCallAgain && {
               dateCallAgain: Yup.date().nullable().required('La fecha de volver a llamar es obligatoria')
             }),
@@ -277,7 +267,10 @@ export default function DashboardDefault() {
                         fullWidth
                         displayEmpty
                         value={selectedGlosaGestion}
-                        onChange={handleGlosaGestionChange}
+                        onChange={(event) => {
+                          handleGlosaGestionChange(event); // lo que ya tienes
+                          setFieldValue('glosaGestion', event.target.value); // 👈 pasa valor a Formik
+                        }}
                         style={{ boxShadow: 'none' }}
                       >
                         <MenuItem value="">
@@ -314,6 +307,32 @@ export default function DashboardDefault() {
                         <Typography color="error">{errors.selectedGlosaEstado}</Typography>
                       )}
                     </Grid>
+                    {['WFIBRA', 'WMOVIL', 'WRETE', 'NATURA', 'BELCORP'].includes(activeWallet?.dbName?.toUpperCase()) && (
+                      <Grid item xs={12}>
+                        <Select
+                          fullWidth
+                          displayEmpty
+                          // Usamos el estado local para que la opción se quede marcada
+                          value={motivoSeleccionado}
+                          onChange={(e) => {
+                            const valor = e.target.value;
+                            setMotivoSeleccionado(valor); // Mantiene la opción en el Select
+                            setFieldValue('glosa', `${valor} - `); // Pone el texto + guion en la Glosa
+                          }}
+                          sx={{ boxShadow: 'none', border: 'none' }}
+                        >
+                          <MenuItem value="">
+                            <span>Seleccione una glosa Motivo</span>
+                          </MenuItem>
+
+                          {tipificacionesWom?.map((option, index) => (
+                            <MenuItem key={index} value={option.Motivos}>
+                              {option.Motivos}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </Grid>
+                    )}
 
                     <Grid item xs={12} sm={6}>
                       <TextField
@@ -375,27 +394,39 @@ export default function DashboardDefault() {
                             )
                           }}
                           shouldDisableDate={(date) => {
-                            const today = dayjs().tz('America/Santiago'); // Usar horario chileno
-                            const maxDate = today.add(7, 'day');
-                            return (
-                              date.isBefore(today, 'day') || // Deshabilitar fechas pasadas
-                              date.isAfter(maxDate, 'day') || // Deshabilitar fechas fuera del rango
-                              date.day() === 0 || // Deshabilitar domingos
-                              date.day() === 6 // Deshabilitar sábados
-                            );
+                            const today = dayjs().tz('America/Santiago');
+
+                            const isSpecialWallet = ['WRETE', 'WFIBRA', 'WMOVIL', 'NATURA', 'BELCORP'].includes(activeWallet?.dbName);
+
+                            const limitDays = isSpecialWallet ? 9 : 6;
+                            const maxDate = today.add(limitDays, 'day');
+
+                            const isBeforeToday = date.isBefore(today, 'day');
+                            const isAfterLimit = date.isAfter(maxDate, 'day');
+                            const isWeekend = date.day() === 0 || date.day() === 6;
+
+                            if (isSpecialWallet) {
+                              return isBeforeToday || isAfterLimit;
+                            } else {
+                              return isBeforeToday || isAfterLimit || isWeekend;
+                            }
                           }}
                         />
                       </LocalizationProvider>
                     </Grid>
 
                     <Grid item xs={12} sm={6}>
-                      <OutlinedInput
+                      <TextField
                         fullWidth
                         name="montoCompromiso"
+                        label="Monto Compromiso"
+                        placeholder="Monto Compromiso"
+                        value={values.montoCompromiso}
                         onChange={handleChange}
                         onBlur={handleBlur}
-                        value={values.montoCompromiso}
-                        placeholder="Monto Compromiso"
+                        // 👇 Esto es lo que falta para que se ponga rojo y muestre el texto
+                        error={touched.montoCompromiso && Boolean(errors.montoCompromiso)}
+                        helperText={touched.montoCompromiso && errors.montoCompromiso}
                       />
                     </Grid>
 
@@ -490,7 +521,7 @@ export default function DashboardDefault() {
                         name="glosa"
                         onChange={handleChange}
                         onBlur={handleBlur}
-                        value={values.glosa}
+                        value={values.glosa} // Permite seguir escribiendo después del "MOTIVO - "
                         multiline
                         rows={3}
                         error={touched.glosa && Boolean(errors.glosa)}

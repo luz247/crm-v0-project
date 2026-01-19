@@ -51,6 +51,7 @@ export default function AuthLogin({ isDemo = false }) {
   const handleLoginSubmit =async (values) => {
 
     if (activeWallet) {
+      console.log(activeWallet,'soy el wallet')
       const {ok,error=''} = await startLogin(values);
       
       if (!ok) {

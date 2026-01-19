@@ -5,6 +5,7 @@ const initialState = {
   activeWallet: null,
   infoClient: null,
   tipificaciones: null,
+  tipificacionesWom: null,
   userWallets: null,
   monedero: null,
   compromisos: null,
@@ -14,11 +15,14 @@ const initialState = {
   boletasPagadas: null,
   boletasDeuda: null,
   colorText: {
-    pass: ['#04C4D9', '#82d616', '#04445c', '#fff'],
+    wrete: ['#632b92', '#82d616', '#04445c', '#fff'],
+    wfibra: ['#450c74ff', '#82d616', '#04445c', '#fff'],
+    wmovil: ['#7b3bb0ff', '#82d616', '#04445c', '#fff'],
     avo: ['#e29d13', '#e29d13', '#04445c', '#fff'],
     svia: ['#fa3206', '#ff6961', '#04445c', '#fff'],
-    global: ['#4bd08b', '#dffff3', '#04445c', '#fff'],
+    natura: ['#4bd08b', '#dffff3', '#04445c', '#fff'],
     acsa: ['#F58427', '#fff6ea', '#04445c', '#fff'],
+    belcorp: ['#97A87A', '#dffff3', '#04445c', '#fff'],
   },
 };
 
@@ -45,6 +49,9 @@ export const crmSlice = createSlice({
 
     setTipificaciones: (state, { payload }) => {
       state.tipificaciones = payload;
+    },
+    setTipificacionesWom: (state, { payload }) => {
+      state.tipificacionesWom = payload;
     },
     setWallets: (state, { payload }) => {
       state.wallets = payload;
@@ -132,6 +139,7 @@ export const {
   setInfoClient,
   onPaintWallet,
   setTipificaciones,
+  setTipificacionesWom,
   setActiveWallets,
   onDescuentos,
   onGestiones,

@@ -29,6 +29,26 @@ export const cupCall = async ({ user }) => {
   }
 };
 
+
+export const manualNext = async ({ user }) => {
+  const params = new URLSearchParams({
+    source: "CRM",
+    user: "apiuser",
+    pass: "SR27DKVP0SipPKOFvn2T",   // OJO: sin el "2"
+    agent_user: user,
+    function: "external_dial",
+    value: "MANUALNEXT",
+    focus: "NO",
+  });
+
+  // mejor: NO usar no-cors si quieres leer la respuesta
+  const url = `https://konectados.integradial.us/agc/api.php?${params.toString()}`;
+
+  // Si CORS te bloquea, igual ejecutará, pero no podrás ver respuesta
+  return fetch(url, { method: "GET", mode: "no-cors" });
+};
+
+
 export const dispoCall = async ({ user, status }) => {
   //const url = '/agc/api.php'; // Ajuste de la URL base
   const params = new URLSearchParams({

@@ -1,100 +1,111 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import Grid from '@mui/material/Grid';
 import Box from '@mui/material/Box';
-import { Collapse, Divider, Table } from 'antd';
+import { Collapse, Divider, Table, Button } from 'antd';
 import { useCrmStore } from 'hooks/useCrmStore';
 
-import { Button } from 'antd';
-import { getColumns } from 'helpers/useTable';
-import { getColumnsCompromisoRoto } from 'helpers/useTablePagos';
-import { sortTicketsByDate } from 'helpers/validators';
+// ---------- helpers ----------
+const prettyTitle = (key) => key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+const buildDynamicColumns = (rows) => {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const keys = Object.keys(rows[0]);
+
+  return keys.map((k) => ({
+    title: prettyTitle(k),
+    dataIndex: k,
+    key: k,
+    ellipsis: true,
+    render: (value) => (value === null || value === undefined || value === '' ? '—' : String(value))
+  }));
+};
+
+const withRowKey = (rows, prefix = 'row') =>
+  (rows || []).map((r, i) => ({
+    ...r,
+    // Prioridad: ID > Folio > (RUT + Indice) > (Prefijo + Indice)
+    key: r.id || r.folio || (r.RUT ? `${r.RUT.toString().replace(/-/g, '')}-${i}` : `${prefix}-${i}`)
+  }));
+
+const exportRowsToCSV = (rows, fileName = 'data.csv') => {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    alert('No hay datos disponibles para descargar.');
+    return;
+  }
+
+  const keys = Object.keys(rows[0]);
+
+  const escape = (val) => {
+    const s = val === null || val === undefined ? '' : String(val);
+    // Escapar comillas
+    const escaped = s.replace(/"/g, '""');
+    // Si tiene coma/salto de línea, envolver en comillas
+    return /[,"\n]/.test(escaped) ? `"${escaped}"` : escaped;
+  };
+
+  const header = keys.map(escape).join(',');
+  const body = rows.map((row) => keys.map((k) => escape(row[k])).join(',')).join('\n');
+  const csv = [header, body].join('\n');
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = fileName;
+  link.click();
+};
+
+// ---------- component ----------
 export const TicketGestion = () => {
-  const { setColorBg, gestiones, boletas, activeWallet, boletasPagadas, dicom } = useCrmStore();
+  const { setColorBg, gestiones, boletas, boletasPagadas } = useCrmStore();
 
-  const exportToCSV = () => {
-    if (!boletas || boletas.length === 0) {
-      alert('No hay boletas disponibles para descargar.');
-      return;
-    }
+  // columnas dinámicas
+  const boletasColumns = useMemo(() => buildDynamicColumns(boletas), [boletas]);
+  const gestionesColumns = useMemo(() => buildDynamicColumns(gestiones), [gestiones]);
+  const boletasPagadasColumns = useMemo(() => buildDynamicColumns(boletasPagadas), [boletasPagadas]);
 
-    const csvData = [];
-    const headers = getColumns(activeWallet.name).map((col) => col.title); // Obtener los títulos de las columnas
+  // data con key
+  const boletasData = useMemo(() => withRowKey(boletas), [boletas]);
+  const gestionesData = useMemo(() => withRowKey(gestiones), [gestiones]);
+  const boletasPagadasData = useMemo(() => withRowKey(boletasPagadas), [boletasPagadas]);
 
-    csvData.push(headers.join(',')); // Unir las cabeceras con comas
-
-    boletas.forEach((row) => {
-      const rowData = getColumns(activeWallet.name).map((col) => row[col.dataIndex] || ''); // Manejar valores nulos
-      csvData.push(rowData.join(','));
-    });
-
-    // Convertir a Blob y descargar el archivo
-    const csvBlob = new Blob([csvData.join('\n')], { type: 'text/csv' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(csvBlob);
-    link.download = 'Boletas.csv';
-    link.click();
-  };
-  const getDateField = (company) => {
-    switch (company) {
-      case "global":
-        return "fecha_emi";
-      case "acsa":
-        return "fecha_doc";
-      case "avo":
-        return "fechafacturacion";
-      case "avn":
-        return "fec_emi";
-      case "svia":
-        return "fec_emi";
-      default:
-        return "fecha";
-    }
-  };
-
-
-  const mergedBoletas = boletas && boletas.map((boleta) => {
-    if (activeWallet.name === 'svia') {
-      const existeEnDicom = dicom && dicom.some((d) => d.folio === boleta.folio);
-      return {
-        ...boleta,
-        dicom: existeEnDicom ? 'Sí' : 'No',
-      };
-    }
-    return boleta;
-  });
-  
-  const boletasOrdenadas = mergedBoletas ? sortTicketsByDate(mergedBoletas, getDateField(activeWallet.name)) : [];
+  const borderColor = setColorBg?.[0] || '#1677ff';
+  const btnBg = setColorBg?.[0] || '#1677ff';
+  const btnText = setColorBg?.[3] || '#fff';
 
   return (
     <>
+      {/* Boletas Deuda */}
       <Grid item xs={12} sm={6} md={6} lg={6}>
         <Box sx={{ minHeight: '100%', p: 1, bgcolor: 'background.paper', borderRadius: 2, boxShadow: 1 }}>
           <Divider orientation="left" style={{ color: '#344767' }}>
             Boletas Deuda
           </Divider>
+
           <Box border={0} borderRadius={1} p={1} mt={0.5}>
             <Collapse
-              style={{ border: `2px solid ${setColorBg[0]}`, background: '#ffffff' }}
+              style={{ border: `2px solid ${borderColor}`, background: '#ffffff' }}
               items={[
                 {
                   key: '1',
                   label: (
-                    <div style={{ display: 'flex', justifyContent:'space-between' }}>
-                      <div>Todos las boletas del cliente </div>
-                      <samp style={{fontWeight:800}}> cantidad: {boletas && boletas.length}</samp>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <div>Todas las boletas del cliente</div>
+                      <samp style={{ fontWeight: 800 }}>cantidad: {boletasData.length}</samp>
                     </div>
                   ),
                   children:
-                    boletas && boletas.length > 0 ? (
+                    boletasData.length > 0 ? (
                       <>
                         <Table
-                          columns={getColumns(activeWallet.name)}
-                          dataSource={boletasOrdenadas}
+
+                          columns={boletasColumns}
+                          dataSource={boletasData}
                           pagination={{ pageSize: 5 }}
                           scroll={{ x: 'max-content' }}
                         />
- 
-                        <Button style={{ background: setColorBg[0], color: setColorBg[3] }} onClick={exportToCSV}>
+
+                        <Button style={{ background: btnBg, color: btnText }} onClick={() => exportRowsToCSV(boletas, 'Boletas_Deuda.csv')}>
                           Descargar CSV
                         </Button>
                       </>
@@ -107,31 +118,32 @@ export const TicketGestion = () => {
           </Box>
         </Box>
       </Grid>
+
+      {/* Gestiones */}
       <Grid item xs={12} sm={6} md={6} lg={6}>
         <Box sx={{ minHeight: '100%', p: 1, bgcolor: 'background.paper', borderRadius: 2, boxShadow: 1 }}>
           <Divider orientation="left" style={{ color: '#344767' }}>
             Gestiones
           </Divider>
+
           <Box border={0} borderRadius={1} p={1} mt={0.5}>
             <Collapse
-              style={{ border: `2px solid ${setColorBg[0]}`, background: '#ffffff' }}
+              style={{ border: `2px solid ${borderColor}`, background: '#ffffff' }}
               items={[
                 {
                   key: '1',
                   label: (
-                    <div style={{ display: 'flex', justifyContent:'space-between' }}>
-                      <div>isualizar gestiones Realizadas</div>
-                      <samp style={{fontWeight:800}}> cantidad: {gestiones && gestiones.length}</samp>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <div>Visualizar gestiones realizadas</div>
+                      <samp style={{ fontWeight: 800 }}>cantidad: {gestionesData.length}</samp>
                     </div>
                   ),
                   children:
-                    gestiones && gestiones.length > 0 ? (
+                    gestionesData.length > 0 ? (
                       <Table
-                        columns={getColumns('gestiones')}
-                        dataSource={(gestiones || []).map((gestion, index) => ({
-                          key: index,
-                          ...gestion
-                        }))}
+                        
+                        columns={gestionesColumns}
+                        dataSource={gestionesData}
                         pagination={{ pageSize: 5 }}
                         scroll={{ x: 'max-content' }}
                       />
@@ -144,37 +156,41 @@ export const TicketGestion = () => {
           </Box>
         </Box>
       </Grid>
+
+      {/* Boletas Pagadas */}
       <Grid item xs={12} sm={6} md={6} lg={6}>
         <Box sx={{ minHeight: '100%', p: 1, bgcolor: 'background.paper', borderRadius: 2, boxShadow: 1 }}>
           <Divider orientation="left" style={{ color: '#344767' }}>
             Boletas Pagadas
           </Divider>
+
           <Box border={0} borderRadius={1} p={1} mt={0.5}>
             <Collapse
-              style={{ border: `2px solid ${setColorBg[0]}`, background: '#ffffff' }}
+              style={{ border: `2px solid ${borderColor}`, background: '#ffffff' }}
               items={[
                 {
                   key: '1',
                   label: (
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <div>Todos las boletas pagados del cliente  </div>
-                      <samp style={{ fontWeight: 800 }}> Cantidad: {boletasPagadas && boletasPagadas.length}</samp>
+                      <div>Todas las boletas pagadas del cliente</div>
+                      <samp style={{ fontWeight: 800 }}>Cantidad: {boletasPagadasData.length}</samp>
                     </div>
                   ),
                   children:
-                    boletasPagadas && boletasPagadas.length > 0 ? (
+                    boletasPagadasData.length > 0 ? (
                       <>
                         <Table
-                          columns={getColumnsCompromisoRoto(activeWallet.name)}
-                          dataSource={(boletasPagadas || []).map((gestion, index) => ({
-                            key: index,
-                            ...gestion
-                          }))}
+                          rowKey={(_, index) => index}
+                          columns={boletasPagadasColumns}
+                          dataSource={boletasPagadasData}
                           pagination={{ pageSize: 5 }}
                           scroll={{ x: 'max-content' }}
                         />
 
-                        <Button style={{ background: setColorBg[0], color: setColorBg[3] }} onClick={exportToCSV}>
+                        <Button
+                          style={{ background: btnBg, color: btnText }}
+                          onClick={() => exportRowsToCSV(boletasPagadas, 'Boletas_Pagadas.csv')}
+                        >
                           Descargar CSV
                         </Button>
                       </>

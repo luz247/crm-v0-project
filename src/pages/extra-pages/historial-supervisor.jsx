@@ -18,6 +18,9 @@ export default function historialsupervisor() {
   const [selectedExecutiveId, setSelectedExecutiveId] = useState(null);
   const [selectedNameExecutive, setselectedNameExecutive] = useState(null);
 
+
+  console.log('soy el e supervisor')
+
   const getcdAllExecutives = async ({ ruteje }) => {
     setIsTableLoading(true); // Activar el indicador de carga
     try {
@@ -57,7 +60,7 @@ export default function historialsupervisor() {
         row.feccomp || 'N/A',
         row.Fecha_Agenda || 'N/A',
         row.autorizaDate || 'N/A',
-        row.rutgeneral || 'N/A',
+        row.rut_cliente || 'N/A',
         `"${row.glosageneral || 'N/A'}"`, // Encerrar en comillas dobles
         row.monto ? formatCurrency(row.monto) : 'N/A',
         row.telefono || 'N/A',
@@ -126,7 +129,7 @@ export default function historialsupervisor() {
       renderCell: (params) => <span style={{ color: '#9560DD' }}>{formatDate(params.value) || 'N/A'}</span>
     },
     {
-      field: 'rutgeneral',
+      field: 'rut_cliente',
       headerName: 'Rut Cliente',
       width: 100
     },

@@ -30,19 +30,19 @@ export default function CompormisoRotoEjecutivo() {
     if (gestionesCompromisoRoto && gestionesCompromisoRoto.length > 0) {
       setUltimaGestion(
         gestionesCompromisoRoto &&
-        gestionesCompromisoRoto.reduce((max, current) => {
-          const currentFecha = new Date(current.fecha);
-          const maxFecha = max ? new Date(max.fecha) : new Date(0);
-          return currentFecha > maxFecha ? current : max;
-        }, null)
+          gestionesCompromisoRoto.reduce((max, current) => {
+            const currentFecha = new Date(current.fecha);
+            const maxFecha = max ? new Date(max.fecha) : new Date(0);
+            return currentFecha > maxFecha ? current : max;
+          }, null)
       );
 
       setRows(
         gestionesCompromisoRoto && gestionesCompromisoRoto.length > 0
           ? gestionesCompromisoRoto.map((boleta, index) => ({
-            id: index,
-            ...boleta
-          }))
+              id: index,
+              ...boleta
+            }))
           : [] // En caso de que no haya datos, inicializa con un array vacío
       );
       setListLoading(false);
@@ -51,7 +51,7 @@ export default function CompormisoRotoEjecutivo() {
 
   useEffect(() => {
     if (activeWallet?.name) {
-      console.log(boletasDeuda)
+      console.log(boletasDeuda);
 
       const transformedColumns = getColumnsCompromisoRoto('gestiones').map((col) => ({
         field: col.dataIndex,
@@ -69,8 +69,6 @@ export default function CompormisoRotoEjecutivo() {
     if (activeWallet.name != 'acsa') {
       getBoletasPagadas({ tipo: activeWallet.name, rut: rutCliente });
     }
-
-
   };
 
   const handleDownloadcompromisos = () => {
@@ -79,16 +77,35 @@ export default function CompormisoRotoEjecutivo() {
       return;
     }
 
+    const SEPARATOR = ';';
+
+    // Escapa correctamente cada valor para CSV
+    const escapeCSV = (value) => {
+      if (value === null || value === undefined) return '';
+
+      const str = String(value).replace(/"/g, '""'); // escapa comillas dobles
+
+      // Si trae separador, comillas o saltos de línea => envolver en comillas
+      if (str.includes('"') || str.includes(SEPARATOR) || str.includes('\n') || str.includes('\r')) {
+        return `"${str}"`;
+      }
+
+      return str;
+    };
+
     const csvRows = [];
-    // Agrega las columnas personalizadas al encabezado
-    const headers = ['Estado', 'Días Vencido', ...Object.keys(compromisos[0])];
-    csvRows.push(headers.join(',')); // Encabezados
+
+    // Claves originales del objeto
+    const dataKeys = Object.keys(compromisos[0]);
+
+    // Encabezados (Estado, Días Vencido + resto de columnas)
+    const headers = ['Estado', 'Días Vencido', ...dataKeys];
+    csvRows.push(headers.map(escapeCSV).join(SEPARATOR));
 
     compromisos.forEach((item) => {
       const currentDate = new Date();
       currentDate.setHours(0, 0, 0, 0);
 
-      // Usa la misma lógica de la tabla para calcular los días vencidos y el estado
       const fechaCompromiso = item.feccomp ? new Date(item.feccomp) : null;
       if (fechaCompromiso) fechaCompromiso.setHours(0, 0, 0, 0);
 
@@ -101,26 +118,28 @@ export default function CompormisoRotoEjecutivo() {
       const fechaRelevante = fechas.length > 0 ? new Date(Math.min(...fechas.map((fecha) => fecha.getTime()))) : null;
 
       const diasVencido = fechaRelevante !== null ? Math.ceil((fechaRelevante - currentDate) / (1000 * 60 * 60 * 24)) : 'N/A';
+
       const estado = diasVencido !== 'N/A' && diasVencido >= 0 ? 'Vigente' : 'Vencido';
 
-      const values = [
-        estado,
-        diasVencido,
-        ...headers.slice(2).map((header) => item[header] || '')
-      ];
+      const values = [estado, diasVencido, ...dataKeys.map((key) => item[key] ?? '')];
 
-      csvRows.push(values.join(','));
+      csvRows.push(values.map(escapeCSV).join(SEPARATOR));
     });
 
-    const csvContent = `data:text/csv;charset=utf-8,${csvRows.join('\n')}`;
+    // Agregamos BOM para que Excel lea bien UTF-8
+    const csvString = '\uFEFF' + csvRows.join('\r\n');
+
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+
     const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csvContent));
+    link.href = url;
     link.setAttribute('download', `compromisos_${activeWallet?.name || 'data'}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
-
 
   return (
     <>
@@ -164,11 +183,12 @@ export default function CompormisoRotoEjecutivo() {
                   active,
                   diasVencido,
                   monto: formatCurrency(item.monto) || 'N/A',
-                  customer_nid: item.customer_nid || item.rut || 'N/A',
+                  rut_cliente: item.rut_cliente || item.rut || 'N/A',
                   fechaGestion: formatFecha(item.fechaGestion) || 'N/A',
                   feccomp: item.feccomp || 'N/A',
                   Fecha_Agenda: formatFecha(item.Fecha_Agenda) || 'N/A',
-                  fechaGestionAutorizo: formatFecha(item.fechaGestionAutorizo) || 'N/A'
+                  fechaGestionAutorizo: formatFecha(item.fechaGestionAutorizo) || 'N/A',
+                  fecha_gestion: item.fecha || 'N/A'
                 };
               })}
               columns={[
@@ -258,11 +278,13 @@ export default function CompormisoRotoEjecutivo() {
                     </span>
                   )
                 },
-                { field: 'customer_nid', headerName: 'RUT', flex: 1 }
+                { field: 'rut_cliente', headerName: 'RUT', flex: 1 },
+                { field: 'fecha_gestion', headerName: 'Fecha Gestion', flex: 1 }
+
               ]}
               pageSize={5}
               rowsPerPageOptions={[5, 10, 20]}
-              onRowClick={(params) => handleClientClick(params.row.customer_nid)}
+              onRowClick={(params) => handleClientClick(params.row.rut_cliente)}
               sx={{
                 '& .MuiDataGrid-columnHeaders': {
                   backgroundColor: '#f5f5f5',
@@ -385,7 +407,6 @@ export default function CompormisoRotoEjecutivo() {
         )}
       </Box>
 
-
       <Box
         sx={{
           maxWidth: '100%',
@@ -495,9 +516,7 @@ export default function CompormisoRotoEjecutivo() {
                         textAlign: 'center'
                       }}
                     >
-                      {typeof value === 'number' && key.toLowerCase().includes('monto')
-                        ? formatCurrency(value)
-                        : value}
+                      {typeof value === 'number' && key.toLowerCase().includes('monto') ? formatCurrency(value) : value}
                     </Typography>
                   ))}
                 </ListItem>
@@ -509,9 +528,7 @@ export default function CompormisoRotoEjecutivo() {
             </Typography>
           )}
         </Box>
-
       </Box>
-
 
       <div style={{ display: 'flex', padding: '10px', alignItems: 'center' }}>
         <Typography>Descargar todos los Compromisos Rotos</Typography>

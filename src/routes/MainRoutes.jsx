@@ -32,9 +32,6 @@ const MainRoutes = () => {
     agenda,
     getUsersWallets,
     getCompromisos,
-    getMonedero,
-    getPagos,
-    getPagosTatalCompromiso,
     getCompromisosRotoEjecutivos,
     getDiary
   } = useCrmStore();

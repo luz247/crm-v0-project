@@ -1,4 +1,4 @@
-import { collectEmails, collectDireccion, collectPhoneNumbers, determinarTipoRUT, formatCurrency, getChileTime } from 'helpers/validators';
+import { collectEmails, collectDireccion, collectPhoneNumbers, determinarTipoRUT, formatCurrency } from 'helpers/validators';
 import { useCrmStore } from 'hooks/useCrmStore';
 import IconButton from '@mui/material/IconButton';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
@@ -8,17 +8,24 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import TextField from '@mui/material/TextField';
 import Button from '@mui/material/Button';
+
 import PhoneIcon from '@mui/icons-material/Phone';
+import SmsIcon from '@mui/icons-material/Textsms';
+
 import { Collapse, Divider } from 'antd';
 import DescriptionIcon from '@mui/icons-material/Description';
 import Swal from 'sweetalert2';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import pasoAHTML from './paso-paso';
 import { useAuthStore } from 'hooks/useAuthStore';
 import withReactContent from 'sweetalert2-react-content';
 import { Checkbox, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
-import { Label } from '@mui/icons-material';
+// import { Label } from '@mui/icons-material';
 import htmlavo from '../../helpers/paso-paso-avo';
+import { useSearchParams } from 'react-router-dom';
+import { MailFilled, MailTwoTone } from '@ant-design/icons';
+import { Mailing } from 'pages/component-overview/Mailing';
+import { sendSms } from 'pages/component-overview/sendSms';
 
 let MySwal = withReactContent(Swal);
 export default function InformeDeudor() {
@@ -27,7 +34,6 @@ export default function InformeDeudor() {
     setColorBg,
     getDataClient,
     activeWallet,
-    getRefinanciaciones,
     getDescuentos,
     descuentos,
     refi,
@@ -40,35 +46,33 @@ export default function InformeDeudor() {
     getEmailAllCliente,
     newPhonos,
     newEmail,
-    newDireccion,
-    setNewDireccion,
     setNewEmail,
     setNewPhono,
-    getBoletasPagadas,
     getDicom,
     dicom,
-    getDireccionWalletSvia,
     getPagoAutomatico,
     getConvenioPago,
     getGrupoFacturacionAcsa,
     cheques,
     getChequesAcsa,
     getInhabilitado,
-    getDiary,
     getCutoas,
     cuotas,
-    geConvenioCaido
+    geConvenioCaido,
+    boletas
   } = useCrmStore();
   const { user } = useAuthStore();
   const initialData = infoClient && infoClient.length > 0 ? infoClient[0] : {};
 
   const uniqueEmails = collectEmails(initialData);
   const uniquePhonos = collectPhoneNumbers(initialData);
-  const uniqueDireccion = collectDireccion(initialData);
 
   const discounts = descuentos && descuentos.length > 0 ? descuentos[0] : [];
-
+  const [searchParams] = useSearchParams();
+  // 👈
   const [rutCliente, setRutCliente] = useState('');
+  const [loadedFromUrl, setLoadedFromUrl] = useState(false); // 👈
+
   const [convenioCaido, setconvenioCaido] = useState(false);
   const [simulacion, setsimulacion] = useState(false);
 
@@ -233,18 +237,24 @@ export default function InformeDeudor() {
     });
   };
 
-  const handGetClient = async () => {
+  const handGetClient = useCallback(async () => {
     try {
-      const rpt = await getDataClient({ wallet: activeWallet.name, rut: rutCliente });
-      await getRefinanciaciones(rutCliente);
-      await getGestiones({ tipo: activeWallet.name, rut: rutCliente });
-      await getBoletas({ tipo: activeWallet.name, rut: rutCliente });
+      // await getRefinanciaciones(rutCliente);
+      const resultados = await Promise.allSettled([
+        getDataClient({ wallet: activeWallet.name, rut: rutCliente }),
 
-      await getEmailAllCliente({ tipo: activeWallet.name, rut: rutCliente });
-      await getPhonoAllCliente({ tipo: activeWallet.name, rut: rutCliente });
-      await getDireccionWalletSvia({ rut: rutCliente });
+        getBoletas({ tipo: activeWallet.name, rut: rutCliente }),
+        getEmailAllCliente({ tipo: activeWallet.name, rut: rutCliente }),
+        getPhonoAllCliente({ tipo: activeWallet.name, rut: rutCliente }),
+        getGestiones({ tipo: activeWallet.name, rut: rutCliente })
+      ]);
 
-      await getBoletasPagadas({ tipo: activeWallet.name, rut: rutCliente });
+      // Aquí puedes revisar si alguna falló sin que se detenga el resto
+      resultados.forEach((res, index) => {
+        if (res.status === 'rejected') {
+          console.log(`La petición ${index} falló`, res.reason);
+        }
+      });
 
       if (activeWallet.name === 'acsa') {
         await getChequesAcsa({ rut: rutCliente });
@@ -253,14 +263,12 @@ export default function InformeDeudor() {
         setsimulacion(simulacion);
 
         const tipoPer = determinarTipoRUT(rutCliente);
-        console.log(tipoPer);
         setTipoPerson(tipoPer);
       }
-      if (activeWallet.name === 'acsa' || activeWallet.name === 'avo' || activeWallet.name === 'svia' || activeWallet.name == 'pass') {
+      if (['acsa', 'avo', 'svia'].includes(activeWallet.name)) {
         await getDescuentos({ tipo: activeWallet.name, rut: rutCliente });
       }
-      console.log('soy el nombre carteraaa', activeWallet.name);
-      if (activeWallet.name == 'svia') {
+      if (activeWallet.name === 'svia') {
         await getDicom({ rut: rutCliente });
       }
       if (activeWallet.name === 'avo') {
@@ -270,40 +278,12 @@ export default function InformeDeudor() {
     } catch (error) {
       console.log(error);
     }
-  };
+  }, [activeWallet.name, rutCliente]);
 
   const emailbase = async (e, email) => {
     e.preventDefault();
 
     try {
-      // Envía el contenido HTML directamente al backend
-      if (activeWallet.name === 'pass') {
-        const ok = await sendEmailClient({
-          email,
-          subject: 'Refinanciacion Ruta Pass',
-          body: pasoAHTML // Envía el HTML
-        });
-
-        if (ok) {
-          // Muestra un Swal de éxito
-          Swal.fire({
-            icon: 'success',
-            title: 'Correo enviado',
-            text: 'El correo se envió correctamente.',
-            showConfirmButton: false,
-            timer: 2000 // Se cierra automáticamente después de 2 segundos
-          });
-        } else {
-          // Muestra un Swal de error si el backend devuelve false
-          Swal.fire({
-            icon: 'error',
-            title: 'Error',
-            text: 'El correo no pudo enviarse. Inténtalo nuevamente.',
-            showConfirmButton: false,
-            timer: 2000
-          });
-        }
-      }
       if (activeWallet.name === 'avo') {
         const ok = await sendEmailClient({
           email,
@@ -348,114 +328,20 @@ export default function InformeDeudor() {
     setRutCliente(e.target.value); // Actualizamos el estado local con el valor del input
   };
 
-  const handleAddDireccion = () => {
-    MySwal.fire({
-      title: 'Agregar Dirección',
-      html: `
-        <input id="swal-input-direccion" class="swal2-input" placeholder="Ingresa Dirección">
-        <input id="swal-input-comuna" class="swal2-input" placeholder="Ingresa Comuna">
-        <div style="margin-top: 10px;">
-          <label>
-            <input type="checkbox" id="swal-input-active">
-            Dirección activa
-          </label>
-        </div>
-      `,
-      focusConfirm: false,
-      showCancelButton: true,
-      confirmButtonText: 'Agregar',
-      cancelButtonText: 'Cancelar',
-      preConfirm: () => {
-        const direccion = document.getElementById('swal-input-direccion').value.trim();
-        const comuna = document.getElementById('swal-input-comuna').value.trim();
-        const active = document.getElementById('swal-input-active').checked;
-
-        if (!direccion || !comuna || !active) {
-          Swal.showValidationMessage('Por favor, completa todos los campos.');
-          return false;
-        }
-
-        return { direccion, comuna, active };
-      }
-    }).then((result) => {
-      if (result.isConfirmed) {
-        const { direccion, comuna, active } = result.value;
-
-        if (infoClient && infoClient.length > 0 && infoClient[0]) {
-          const rut = infoClient[0].RUT || infoClient[0].Rut || infoClient[0].rut || null;
-
-          if (rut) {
-            setNewDireccion({
-              ruteje: user.Rut,
-              rut: rutCliente,
-              direccion,
-              comuna,
-              active, // true o false según el checkbox,
-              fecha: getChileTime()
-            })
-              .then(() => {
-                return getDireccionWalletSvia({
-                  rut: rutCliente
-                });
-              })
-              .then(() => {
-                Swal.fire('¡Dirección agregada!', `Dirección: ${direccion}, Comuna: ${comuna}`, 'success');
-              })
-              .catch((error) => {
-                console.error('Error al agregar Dirección:', error);
-                Swal.fire('Error', 'Ocurrió un error al agregar la dirección.', 'error');
-              });
-          } else {
-            Swal.fire('Error', 'No se pudo obtener un RUT válido para el cliente.', 'error');
-          }
-        } else {
-          Swal.fire('Error', 'No se encontró información válida del cliente. Por favor, verifica.', 'error');
-        }
-      }
-    });
-  };
-
-  const handleChecboxChangeDireccion = async (item, e) => {
-    if (e) {
-      await setNewDireccion({
-        id: item.id,
-        ruteje: user.Rut,
-        rut: rutCliente,
-        direccion: item.direccion,
-        comuna: item.comuna,
-        active: e,
-        fecha: getChileTime()
-      });
-      await getDireccionWalletSvia({ rut: rutCliente });
-
-      Swal.fire({
-        icon: 'success',
-        title: '¡Éxito!',
-        text: 'Direccion desactivada correctamente',
-        timer: 3000,
-        showConfirmButton: false
-      });
-    } else {
-      await setNewDireccion({
-        id: item.id,
-        ruteje: user.Rut,
-        rut: rutCliente,
-        direccion: item.direccion,
-        comuna: item.comuna,
-        active: e,
-        fecha: getChileTime()
-      });
-
-      await getDireccionWalletSvia({ rut: rutCliente });
-      Swal.fire({
-        icon: 'success',
-        title: '¡Éxito!',
-        text: 'Direccion desactivada correctamente',
-        timer: 3000,
-        showConfirmButton: false
-      });
+  useEffect(() => {
+    const rutFromUrl = searchParams.get('rut');
+    if (rutFromUrl && !loadedFromUrl) {
+      setRutCliente(rutFromUrl);
+      setLoadedFromUrl(true);
     }
-  };
+  }, [searchParams, loadedFromUrl]);
+
+  // 2) Cuando ya lo tenemos, ejecutamos automáticamente handGetClient()
+  useEffect(() => {
+    if (loadedFromUrl && rutCliente) {
+      handGetClient();
+    }
+  }, [loadedFromUrl, rutCliente, handGetClient]);
 
   return (
     <>
@@ -497,95 +383,43 @@ export default function InformeDeudor() {
             </Typography>
           </Box>
 
-          <Box display="flex" alignItems="center" mb={0.5}>
-            <Typography variant="body2" sx={{ fontWeight: '500', color: setColorBg[2], fontSize: '16px', mr: 1.5 }}>
-              Región:
-            </Typography>
-            <Typography variant="body1" style={{ color: '#6c757d' }}>
-              {initialData.Region || initialData.region}
-            </Typography>
-          </Box>
-
           {/* codigo solo para svia */}
-          <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
-            {activeWallet.name == 'svia' ? (
+          {
+            // Usamos optional chaining (?.) y pasamos a mayúsculas para asegurar la comparación
+            !['WFIBRA', 'WMOVIL', 'WRETE'].includes(activeWallet?.dbName?.toUpperCase()) && (
               <>
-                <Box display="flex">
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      fontWeight: '500',
-                      color: setColorBg[2],
-                      fontSize: '16px',
-                      mr: 1.5
-                    }}
-                  >
-                    Direccion | Comuna:
+                <Box display="flex" alignItems="center" mb={0.5}>
+                  <Typography variant="body2" sx={{ fontWeight: '500', color: setColorBg[2], fontSize: '16px', mr: 1.5 }}>
+                    Región:
                   </Typography>
+                  <Typography variant="body1" style={{ color: '#6c757d' }}>
+                    {initialData.Region || initialData.region}
+                  </Typography>
+                </Box>
+                <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
+                  {/* Sección Dirección */}
+                  <Box display="flex" alignItems="center" mb={0.5}>
+                    <Typography variant="body2" sx={{ fontWeight: '500', color: setColorBg[2], fontSize: '16px', mr: 1.5 }}>
+                      Dirección:
+                    </Typography>
+                    <Typography variant="body1" sx={{ color: '#6c757d' }}>
+                      {initialData.direccion || initialData.ComplementoDireccion || initialData.direccion_contractual || ''}
+                    </Typography>
+                  </Box>
 
-                  {Array.isArray(newDireccion) && newDireccion.some((dir) => dir.active === true)
-                    ? newDireccion
-                        .filter((item) => item.active === true) // 🔥 solo mostramos los que están activos
-                        .map((item, index) => (
-                          <Box
-                            key={`direccion-activa-${item.id || index}`}
-                            style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}
-                          >
-                            <label style={{ color: '#6c757d', marginRight: '8px' }}>
-                              {item.Direccion} - {item.Comuna}
-                            </label>
-                            <Checkbox
-                              checked={true}
-                              onChange={(e) => handleChecboxChangeDireccion(item, e.target.checked)}
-                              style={{ color: setColorBg[0] }}
-                            />
-                          </Box>
-                        ))
-                    : uniqueDireccion.map((item, index) => (
-                        <Box key={`direccion-unique-${index}`} style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
-                          <label style={{ color: '#6c757d', marginRight: '8px' }}>
-                            {item.direccion} - {item.comuna}
-                          </label>
-                          <Checkbox
-                            checked={false}
-                            onChange={(e) => handleChecboxChangeDireccion(item, e.target.checked)}
-                            style={{ color: setColorBg[0] }}
-                          />
-                        </Box>
-                      ))}
+                  {/* Sección Comuna */}
+                  <Box display="flex" alignItems="center" mb={0.5}>
+                    <Typography variant="body2" sx={{ fontWeight: '500', color: setColorBg[2], fontSize: '16px', mr: 1.5 }}>
+                      Comuna:
+                    </Typography>
+                    <Typography variant="body1" sx={{ color: '#6c757d' }}>
+                      {initialData.COMUNA || initialData.comuna || ''}
+                    </Typography>
+                  </Box>
                 </Box>
               </>
-            ) : (
-              <>
-                <Box display="flex" alignItems="center" mb={0.5}>
-                  <Typography variant="body2" sx={{ fontWeight: '500', color: setColorBg[2], fontSize: '16px', mr: 1.5 }}>
-                    Dirección:
-                  </Typography>
-                  <Typography variant="body1" style={{ color: '#6c757d' }}>
-                    {initialData.direccion || initialData.ComplementoDireccion || initialData.direccion_contractual}
-                  </Typography>
-                </Box>
-                <Box display="flex" alignItems="center" mb={0.5}>
-                  <Typography variant="body2" sx={{ fontWeight: '500', color: setColorBg[2], fontSize: '16px', mr: 1.5 }}>
-                    Comuna:
-                  </Typography>
-                  <Typography variant="body1" style={{ color: '#6c757d' }}>
-                    {initialData.COMUNA || initialData.comuna}
-                  </Typography>
-                </Box>
-              </>
-            )}
-            {activeWallet.name == 'svia' && (
-              <Box display="flex" flexWrap="wrap" gap={1} alignItems="flex-start">
-                <IconButton onClick={handleAddDireccion} style={{ color: '#023535' }} size="small">
-                  <AddIcon sx={{ fontSize: '20px' }} />
-                </IconButton>
-                <IconButton style={{ color: '#023535' }} size="small">
-                  <DescriptionIcon sx={{ fontSize: '20px' }} />
-                </IconButton>
-              </Box>
-            )}
-          </Box>
+            )
+          }
 
           {/* condigo normal para las demas carteras */}
           <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
@@ -608,17 +442,22 @@ export default function InformeDeudor() {
                 ))}
                 {newEmail &&
                   newEmail.length > 0 &&
-                  newEmail.map(({ email, index }) => (
-                    <Box key={`email-${index}`} display="flex" alignItems="center" sx={{ mr: 1.5, mb: 0.5 }}>
-                      <Typography variant="body1" style={{ color: '#6c757d' }} sx={{ mr: 0.5 }}>
-                        {email}
-                      </Typography>
-                      <MailOutlineIcon
-                        onClick={(e) => emailbase(e, email)}
-                        style={{ marginRight: '4px', color: setColorBg[0], cursor: 'pointer' }}
-                      />
-                    </Box>
-                  ))}
+                  newEmail.map(
+                    (
+                      emailStr,
+                      idx // 'emailStr' es el string directo del array
+                    ) => (
+                      <Box key={`email-${idx}`} display="flex" alignItems="center" sx={{ mr: 1.5, mb: 0.5 }}>
+                        <Typography variant="body1" style={{ color: '#6c757d' }} sx={{ mr: 0.5 }}>
+                          {emailStr}
+                        </Typography>
+                        <MailOutlineIcon
+                          onClick={(e) => emailbase(e, emailStr)}
+                          style={{ marginRight: '4px', color: setColorBg[0], cursor: 'pointer' }}
+                        />
+                      </Box>
+                    )
+                  )}
               </Box>
             </Box>
             <Box display="flex" flexWrap="wrap" gap={1} alignItems="flex-start">
@@ -647,14 +486,30 @@ export default function InformeDeudor() {
                 ))}
                 {newPhonos &&
                   newPhonos.length > 0 &&
-                  newPhonos.map(({ telefono }) => (
-                    <Box key={`email-${telefono}`} display="flex" alignItems="center" sx={{ mr: 1.5, mb: 0.5 }}>
-                      <Typography variant="body1" style={{ color: '#6c757d' }} sx={{ mr: 0.5 }}>
-                        {telefono}
-                      </Typography>
-                      <PhoneIcon style={{ marginRight: '4px', color: setColorBg[0] }} />
-                    </Box>
-                  ))}
+                  newPhonos.map(
+                    (
+                      phone,
+                      index // Cambiado 'telefono' por 'phone' e incluyo 'index'
+                    ) => (
+                      <Box
+                        key={`phone-${index}-${phone}`} // Key más segura usando el índice y el número
+                        display="flex"
+                        alignItems="center"
+                        sx={{ mr: 1.5, mb: 0.5 }}
+                      >
+                        <Typography variant="body1" style={{ color: '#6c757d' }} sx={{ mr: 0.5 }}>
+                          {phone}
+                        </Typography>
+                        <PhoneIcon
+                          style={{
+                            marginRight: '4px',
+                            color: setColorBg[0],
+                            cursor: 'pointer' // Añadido para mejor UX
+                          }}
+                        />
+                      </Box>
+                    )
+                  )}
               </Box>
             </Box>
             <Box display="flex" alignItems="center" gap={1} flexWrap={'wrap'}>
@@ -666,6 +521,107 @@ export default function InformeDeudor() {
               </IconButton>
             </Box>
           </Box>
+
+          {/* AQUI LOS ICONOS  */}
+
+          {infoClient && infoClient.length > 0 && (
+            <Box display="flex" alignItems={'center'} justifyContent="start" mt={'30px'} gap={'10px'}>
+              <label htmlFor="" style={{ fontWeight: 'bold', color: setColorBg[2] }}>
+                Canales
+              </label>
+
+              {/* 1. Phone Icon (Fondo Naranja Corporativo) */}
+              {/* <Box
+                  display="flex"
+                  alignItems="center"
+                  justifyContent="center"
+                  width="30px"
+                  height="30px"
+                  borderRadius="50%"
+                  backgroundColor="#F58427" // Color de fondo sólido: NARANJA
+                  sx={{
+                    cursor: 'pointer',
+                    transition: 'all 0.3s',
+                    '&:hover': {
+                      opacity: 0.9,
+                    }
+                  }}
+                >
+                  <PhoneIcon
+                    fontSize="small"
+                    style={{ color: 'white' }}
+                    onClick={(e) => }
+                  />
+                </Box> */}
+
+              {/* 2. SMS Icon (Fondo Naranja Corporativo) */}
+              <Box
+                display="flex"
+                alignItems="center"
+                justifyContent="center"
+                width="30px"
+                height="30px"
+                borderRadius="50%"
+                backgroundColor="#F58427" // Color de fondo sólido: NARANJA
+                sx={{
+                  cursor: 'pointer',
+                  transition: 'all 0.3s',
+                  '&:hover': {
+                    opacity: 0.9
+                  }
+                }}
+              >
+                <SmsIcon fontSize="small" style={{ color: 'white' }} onClick={(e) => sendSms('99999999')} />
+              </Box>
+
+              {/* 3. Mail Icon (Fondo Naranja Corporativo) */}
+              <Box
+                display="flex"
+                alignItems="center"
+                justifyContent="center"
+                width="30px"
+                height="30px"
+                borderRadius="50%"
+                backgroundColor="#F58427" // Color de fondo sólido: NARANJA
+                sx={{
+                  cursor: 'pointer',
+                  transition: 'all 0.3s',
+                  '&:hover': {
+                    opacity: 0.9
+                  }
+                }}
+              >
+                <MailFilled
+                  style={{ fontSize: '18px', color: 'white' }} // Color del ícono: BLANCO
+                  onClick={(e) => Mailing('ejemplo@grupokonectados.cl')}
+                />
+              </Box>
+
+              {/* 4. WhatsApp Icon (Fondo Verde) - Descomentado y ajustado */}
+              {/* <Box
+                  display="flex"
+                  alignItems="center"
+                  justifyContent="center"
+                  width="30px"
+                  height="30px"
+                  borderRadius="50%"
+                  backgroundColor="#25D366" // Color de fondo sólido: VERDE
+                  sx={{
+                    cursor: 'pointer',
+                    transition: 'all 0.3s',
+                    '&:hover': {
+                      opacity: 0.9,
+                    }
+                  }}
+                >
+                  <WhatsAppIcon
+                    fontSize="small"
+                    style={{ color: 'white' }}
+                    onClick={(e) =>}
+                  />
+                </Box> */}
+            </Box>
+          )}
 
           <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
             {activeWallet.name == 'avo' && (
@@ -732,6 +688,7 @@ export default function InformeDeudor() {
                           <strong>Refinanciación:</strong> <strong style={{ color: '#1f2f3e' }}>SI</strong>
                         </span>
                       )}
+
                       {descuentos && descuentos[0] && descuentos[0].MontoReal && (
                         <div
                           style={{
@@ -917,6 +874,17 @@ export default function InformeDeudor() {
                         >
                           Convenio Activo
                         </div>
+                      )}
+                      {boletas && (
+                        <span
+                          style={{
+                            background: setColorBg[0],
+                            padding: '5px 10px',
+                            color: setColorBg[3]
+                          }}
+                        >
+                          <strong>Cantidad Boletas:</strong> <strong >{boletas.length}</strong>
+                        </span>
                       )}
                     </Box>
                   ),

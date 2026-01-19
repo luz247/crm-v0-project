@@ -10,9 +10,9 @@ import Logo from 'components/logo';
 import AuthCard from './AuthCard';
 
 // assets
-import AuthBackground from 'assets/images/auth/AuthBackground';
-
-// ==============================|| AUTHENTICATION - WRAPPER ||============================== //
+// Change line 13 in AuthWrapper.jsx to:
+// Remove the curly braces {}
+import AuthBackground from 'assets/images/auth/AuthBackground.jsx';// ==============================|| AUTHENTICATION - WRAPPER ||============================== //
 
 export default function AuthWrapper({ children }) {
   return (

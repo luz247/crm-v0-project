@@ -46,7 +46,7 @@ export default function FirebaseSocial() {
         dbNumber:selectedWallet.dbNumber,
         isActive: true
       });
-      bgWallet(selectedWallet.NickName);
+      bgWallet(selectedWallet.dbName.toLowerCase());
     } else {
       console.warn('Wallet no encontrado o inactivo');
     }
@@ -63,7 +63,7 @@ export default function FirebaseSocial() {
               control={
                 <Checkbox checked={selectedOptions[wallet.NickName]} onChange={handleChange} name={wallet.NickName} color="primary" />
               }
-              label={wallet.NickName || 'Desconocido'}
+              label={wallet.NameWallet || 'Desconocido'}
             />
           ))
       ) : (

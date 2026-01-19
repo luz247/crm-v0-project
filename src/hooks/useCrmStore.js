@@ -28,6 +28,7 @@ import {
   onSetCheques,
   onCuotas,
   onLogout,
+  setTipificacionesWom
 } from 'store/Crm/crmSlice';
 
 export const useCrmStore = () => {
@@ -58,14 +59,17 @@ export const useCrmStore = () => {
     dicom,
     cheques,
     cuotas,
+    tipificacionesWom
   } = useSelector((state) => state.crm);
 
   const getDataClient = async ({ wallet, rut }) => {
     try {
-      const data = await (await apiRest.get(`/consulta-rut-${wallet}/${rut}/`)).data;
+      const data = await (await apiRest.get(`/customer-information/${rut}/${wallet}/`)).data;
+      console.log(data, 'info del cliente');
       dispatch(setInfoClient(data));
     } catch (error) {
       console.log(error);
+      dispatch(setInfoClient(null));
     }
   };
 
@@ -74,15 +78,17 @@ export const useCrmStore = () => {
     dispatch(setWallets(ws));
   };
 
-  const getAllTipificaciones = async () => {
-    const tipificacion = await (await apiRest.get('/tipificaciones-report/')).data;
-    const typePass = await (await apiRest.get('/tipificaciones/')).data;
+  const getAllTipificaciones = async (wallet) => {
+    const tipificacionAll = await (await apiRest.get(`/generals-Classifications/${wallet}/`)).data;
 
-    if (activeWallet.name === 'pass') {
-      dispatch(setTipificaciones(typePass));
-    } else {
-      dispatch(setTipificaciones(tipificacion));
-    }
+    dispatch(setTipificaciones(tipificacionAll));
+  };
+
+  const getTipificacionesWom = async () => {
+    console.log('llego a motivo');
+    const tipificacionWom = await (await apiRest.get('/Classifications-motivo/')).data;
+
+    dispatch(setTipificacionesWom(tipificacionWom));
   };
 
   const insertRegisterContact = async ({
@@ -104,10 +110,10 @@ export const useCrmStore = () => {
     fecha,
     prefix,
     autoriza,
-    autorizaDate,
+    autorizaDate
   }) => {
     const data = await (
-      await apiRest.post(`/insertar-registro-contacto-${prefix}/`, {
+      await apiRest.post(`/insert-data-customer/${prefix}/`, {
         lead_id,
         idrespuesta,
         rut,
@@ -123,7 +129,7 @@ export const useCrmStore = () => {
         tipocomp,
         abono,
         uniqueid,
-        modo,
+        modo
       })
     ).data;
 
@@ -137,7 +143,7 @@ export const useCrmStore = () => {
           Prefix: prefix,
           telefono,
           monto,
-          glosa,
+          glosa
         })
       ).data;
 
@@ -163,7 +169,7 @@ export const useCrmStore = () => {
         fecha,
         prefix,
         autorizo: 'si',
-        autorizaDate,
+        autorizaDate
       });
       console.log(authrize, 'soy el authorize');
     }
@@ -190,39 +196,42 @@ export const useCrmStore = () => {
 
   const getUsersWallets = async ({ tipo, idclient }) => {
     try {
-      dispatch(
-        onUsersWallet(
-          await (
-            await apiRest.get(`/getUserAllWallets/${tipo}/${idclient}/`)
-          ).data,
-        ),
-      );
+      dispatch(onUsersWallet(await (await apiRest.get(`/getUserAllWallets/${tipo}/${idclient}/`)).data));
     } catch (error) {
       console.log(error);
     }
   };
 
   const getGestiones = async ({ tipo, rut }) => {
-    tipo === 'pass'
-      ? dispatch(
-          onGestiones(await (await apiRest.get(`/listar-gestiones-pss/${tipo}/${rut}/`)).data),
-        )
-      : dispatch(
-          onGestiones(await (await apiRest.get(`/listar-gestiones/${tipo}/${rut}/`)).data),
-        );
+    try {
+      // 1. Realizamos la petición
+      const response = await apiRest.get(`/customer-management/${rut}/${tipo}/`);
+
+      // 2. Si tiene éxito, guardamos la data
+      dispatch(onGestiones(response.data));
+    } catch (error) {
+      console.error('Error al obtener gestiones:', error);
+
+      // 3. ¡IMPORTANTE! Si falla, limpiamos el estado (enviando un array vacío)
+      // para que no se vean gestiones de un cliente anterior.
+      dispatch(onGestiones([]));
+    }
   };
 
   const geConvenioCaido = async (tipo, rut) => {
     const convenio = await (await apiRest.get(`conveniocaido-simulacion-${tipo}/${rut}/`)).data;
-    return convenio
+    return convenio;
   };
-
 
   const getBoletas = async ({ tipo, rut }) => {
     try {
-      dispatch(onBoletas(await (await apiRest.get(`/boletas-${tipo}/${rut}/`)).data));
+      const response = await apiRest.get(`/customer-boletas/${rut}/${tipo}/`);
+      dispatch(onBoletas(response.data));
     } catch (error) {
       console.error('Error al obtener las boletas:', error);
+
+      // Limpiamos el estado para que no se vean boletas de la búsqueda anterior
+      dispatch(onBoletas([]));
     }
   };
 
@@ -231,21 +240,28 @@ export const useCrmStore = () => {
       if (tipo === 'pass') {
         return (await apiRest.get(`/getAgendaExecutivePass/${rut}/`)).data;
       } else {
-        return (await apiRest.get(`/getCdAllExecutive/${tipo}/${rut}/`)).data;
+        return (await apiRest.get(`/listar-agendaWallets/?db_alias=${tipo}&rut_ejecutivo=${rut}`)).data;
       }
     } catch (error) {
       console.error('Error al obtener las boletas:', error);
     }
   };
 
-  const getPatentes = async ({ tipo, rut }) => {
-    try {
-      const data = await (await apiRest.get(`/patente-${tipo}/${rut}/`)).data;
-      dispatch(onPatentes(data));
-    } catch (error) {
-      console.log(error);
-    }
-  };
+const getPatentes = async ({ tipo, rut }) => {
+  try {
+    const response = await apiRest.get(`/patente-${tipo}/${rut}/`);
+    const data = response.data;
+    
+    // Si la petición es exitosa, guardamos las patentes encontradas
+    dispatch(onPatentes(data));
+  } catch (error) {
+    console.error('Error al obtener patentes:', error);
+    
+    // IMPORTANTE: Si falla (404, 500, etc.), limpiamos el estado
+    // Enviamos un arreglo vacío [] para que la interfaz no muestre patentes viejas
+    dispatch(onPatentes([]));
+  }
+};
 
   const getMonedero = async ({ tipo }) => {
     console.log('llegooo soy el tipo', { tipo });
@@ -267,13 +283,7 @@ export const useCrmStore = () => {
 
   const getPagosTatalCompromisos = async ({ tipo }) => {
     try {
-      dispatch(
-        onTatalPagosComrpromisos(
-          await (
-            await apiRest.get(`/pagosTotalesCompromiso/${tipo}/`)
-          ).data,
-        ),
-      );
+      dispatch(onTatalPagosComrpromisos(await (await apiRest.get(`/pagosTotalesCompromiso/${tipo}/`)).data));
     } catch (error) {
       console.log(error);
     }
@@ -335,51 +345,33 @@ export const useCrmStore = () => {
   };
 
   //REVISAR FOR ANGDA
+  // TODO: compromisos rotos de la cartera
   const getCompromisos = async ({ tipo }) => {
     try {
       tipo === 'pass'
         ? dispatch(onCompromisos(await (await apiRest.get(`/compromisosRotoPass/`)).data))
-        : dispatch(
-            onCompromisos(await (await apiRest.get(`/compromisosRotoAllWallet/${tipo}/`)).data),
-          );
+        : dispatch(onCompromisos(await (await apiRest.get(`/compromisosRotoAllWallet/${tipo}/`)).data));
     } catch (error) {
       console.log(error);
     }
   };
 
   /// REVISAR FOR  AGENDA
+  // TODO: todos los compromisos que tiene una ejecutiva por gestionar rotos como vigentes
+  // TODO: todos estoy trabajando
   const getCompromisosRotoEjecutivos = async ({ tipo, ruteje }) => {
     try {
-      tipo === 'pass'
-        ? dispatch(
-            onCompromisos(
-              await (
-                await apiRest.get(`/compromisosRotoEjecutivosPass/${ruteje}/`)
-              ).data,
-            ),
-          )
-        : dispatch(
-            onCompromisos(
-              await (
-                await apiRest.get(`/compromisosAllEjecutivosWallet/${tipo}/${ruteje}/`)
-              ).data,
-            ),
-          );
+      dispatch(onCompromisos(await (await apiRest.get(`/listar-agendaWallets/?db_alias=${tipo}&rut_ejecutivo=${ruteje}`)).data));
     } catch (error) {
       console.log(error);
     }
   };
 
   //REVISAR FOR AGENDA
+  //TODO:REVISAR CUAL ES EL PROPOSITO
   const getGestionesCompromisoRoto = async ({ rut, dbwallet }) => {
     try {
-      dispatch(
-        onGetionesCompromisosRoto(
-          await (
-            await apiRest.get(`/getAllGestionesRutsRoto/${dbwallet}/${rut}/`)
-          ).data,
-        ),
-      );
+      dispatch(onGetionesCompromisosRoto(await (await apiRest.get(`/getAllGestionesRutsRoto/${dbwallet}/${rut}/`)).data));
     } catch (error) {
       console.log(error);
     }
@@ -388,9 +380,7 @@ export const useCrmStore = () => {
   // get boletas pagadas client
   const getBoletasPagadas = async ({ tipo, rut }) => {
     try {
-      dispatch(
-        onBoletasPagadas(await (await apiRest.get(`/boletasPagados-${tipo}/${rut}/`)).data),
-      );
+      dispatch(onBoletasPagadas(await (await apiRest.get(`/boletasPagados-${tipo}/${rut}/`)).data));
     } catch (error) {
       console.log(error);
     }
@@ -419,7 +409,7 @@ export const useCrmStore = () => {
         await apiRest.post(`/send-mailing/`, {
           email,
           subject,
-          body,
+          body
         })
       ).data;
       return result.success;
@@ -432,7 +422,7 @@ export const useCrmStore = () => {
     try {
       const response = await apiRest.post(`/sms-send/`, {
         number: numero,
-        message: msg,
+        message: msg
       });
       console.log('Respuesta del servidor:', response.data);
     } catch (error) {
@@ -448,8 +438,8 @@ export const useCrmStore = () => {
       // Realizar la solicitud POST con FormData
       const response = await apiRest.post('/send-mailing/', formData, {
         headers: {
-          'Content-Type': 'text/plain',
-        },
+          'Content-Type': 'text/plain'
+        }
       });
 
       return { success: true, data: response.data };
@@ -460,13 +450,16 @@ export const useCrmStore = () => {
   };
 
   //crm
+  // TODOS: este es la agenda de los ejecutivo todo lo que tiene por gestionar
   const getDiary = async ({ tipo, rut }) => {
     try {
       if (tipo != 'pass') {
-        const diary = await (await apiRest.get(`/listar-agendaWallets/${tipo}/${rut}/`)).data;
+        const diary = await (await apiRest.get(`/listar-agendaWallets/?db_alias=${tipo}&rut_ejecutivo=${rut}`)).data;
+        console.log(diary);
         dispatch(onAgenda(diary));
       } else {
         const diary = await (await apiRest.get(`/listar-agendaPass/${rut}/`)).data;
+        console.log(diary);
         dispatch(onAgenda(diary));
       }
     } catch (error) {
@@ -482,7 +475,7 @@ export const useCrmStore = () => {
           rut,
           ruteje,
           telefono,
-          fecha,
+          fecha
         })
       ).data;
     } catch (error) {
@@ -498,7 +491,7 @@ export const useCrmStore = () => {
           rut,
           ruteje,
           email,
-          fecha,
+          fecha
         })
       ).data;
     } catch (error) {
@@ -508,19 +501,22 @@ export const useCrmStore = () => {
 
   const getEmailAllCliente = async ({ tipo, rut }) => {
     try {
-      const emails = await (await apiRest.get(`/showAllEmailClient/${tipo}/${rut}/`)).data;
+      const emails = await (await apiRest.get(`/customer-email/${rut}/${tipo}/`)).data;
+      console.log(emails, 'soy los emails');
       dispatch(onsetEmail(emails));
     } catch (error) {
       console.log(error);
+      dispatch(onsetEmail([]));
     }
   };
 
   const getPhonoAllCliente = async ({ tipo, rut }) => {
     try {
-      const phonos = await (await apiRest.get(`/showAllPhoneClient/${tipo}/${rut}/`)).data;
+      const phonos = await (await apiRest.get(`/customer-phone/${rut}/${tipo}/`)).data;
       dispatch(onsetPhono(phonos));
     } catch (error) {
       console.log(error);
+      dispatch(onsetPhono([]));
     }
   };
 
@@ -536,7 +532,7 @@ export const useCrmStore = () => {
           comuna,
           active,
           ruteje,
-          fecha,
+          fecha
         })
       ).data;
     } catch (error) {
@@ -607,6 +603,7 @@ export const useCrmStore = () => {
     cheques,
     LogoutClient,
     geConvenioCaido,
+    getTipificacionesWom,
 
     wallets,
     activeWallet,
@@ -631,6 +628,7 @@ export const useCrmStore = () => {
     boletasPagadas,
     boletasDeuda,
     dicom,
-    cuotas,
+    tipificacionesWom,
+    cuotas
   };
 };

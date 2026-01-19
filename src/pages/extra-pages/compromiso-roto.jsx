@@ -15,12 +15,12 @@ export default function CompromisoRoto() {
     boletasPagadas,
     getBoletasDeuda,
     getBoletasPagadas,
-    activeWallet,
-    setColorBg
+    activeWallet
   } = useCrmStore();
   const [loading, setLoading] = useState(true);
   const [ultimaGestion, setUltimaGestion] = useState([]);
   const [columns, setColumns] = useState([]);
+  
   const [rows, setRows] = useState([]);
   const [listLoading, setListLoading] = useState(false); // Nuevo estado para controlar el loading de la lista
 
@@ -163,7 +163,7 @@ export default function CompromisoRoto() {
                   active,
                   diasVencido,
                   monto: formatCurrency(item.monto) || 'N/A',
-                  customer_nid: item.customer_nid || item.rut || item.RutDV || 'N/A',
+                  rut_cliente: item.rut_cliente || 'N/A',
                   fechaGestion: formatFecha(item.fechaGestion) || 'N/A',
                   feccomp: item.feccomp || 'N/A',
                   Fecha_Agenda: formatFecha(item.Fecha_Agenda) || 'N/A',
@@ -258,12 +258,12 @@ export default function CompromisoRoto() {
                     </span>
                   )
                 },
-                { field: 'customer_nid', headerName: 'RUT', flex: 1 },
+                { field: 'rut_cliente', headerName: 'RUT', flex: 1 },
                 { field: 'telefono', headerName: 'Telefono', flex: 1 }
               ]}
               pageSize={5}
               rowsPerPageOptions={[5, 10, 20]}
-              onRowClick={(params) => handleClientClick(params.row.customer_nid)}
+              onRowClick={(params) => handleClientClick(params.rut_cliente)}
               sx={{
                 '& .MuiDataGrid-columnHeaders': {
                   backgroundColor: '#f5f5f5',
